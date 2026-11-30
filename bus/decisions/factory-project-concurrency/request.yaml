@@ -1,0 +1,49 @@
+schema_version: 1
+kind: decision_request
+id: factory-project-concurrency
+created: 2026-11-30T07:57:00Z
+actor: orchestrator
+actor_model: gpt-5.6-sol
+actor_verified: true
+refs:
+  - temp/1-guiding-principles-v1.md
+  - temp/2-requirements-v1.1.md
+  - temp/3-architecture-v0.3.md
+  - temp/4-build-plan-v0.2.md
+owner: governor
+feature: software-factory-gate0
+blocking: true
+prompt: >
+  Why this is asked: the requirements currently say two to four projects run at
+  once, while the proposed two-vCPU factory permits only two projects to execute
+  batch work and leaves the others waiting. The intended promise must be explicit
+  before the capacity test and cost estimate are accepted.
+  Option A: support two to four active projects, with at most two executing batch
+  work initially and the others durably queued. This keeps the fifteen-dollar
+  two-vCPU starting cost; capacity may rise later from measured queueing and load.
+  Option B: require two to four projects to execute batch work concurrently from
+  the first release. This is the stronger throughput promise and likely requires
+  at least the thirty-five-dollar four-vCPU pool unless measurement proves otherwise.
+  What happens next: the requirements, architecture, capacity experiment and cost
+  table will use the chosen meaning consistently before factory construction starts.
+options:
+  - label: "A: Two to four active projects; at most two execute initially"
+    consequences:
+      services:
+        - exe.dev two-vCPU pool
+      secrets: []
+      ops_steps:
+        - durably queue projects above the execution limit
+        - measure queue delay and pool saturation
+      cost: fifteen dollars per month for the initial pool
+  - label: "B: Two to four projects execute concurrently from the first release"
+    consequences:
+      services:
+        - exe.dev pool sized for concurrent project work
+      secrets: []
+      ops_steps:
+        - prove the required capacity before the first release
+        - resize the pool when two vCPUs do not pass
+      cost: likely at least thirty-five dollars per month
+recommended: "A: Two to four active projects; at most two execute initially"
+arch_impact: true

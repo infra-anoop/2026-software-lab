@@ -1,0 +1,55 @@
+schema_version: 1
+kind: decision_request
+id: factory-project-isolation
+created: 2026-11-30T07:57:00Z
+actor: orchestrator
+actor_model: gpt-5.6-sol
+actor_verified: true
+refs:
+  - temp/1-guiding-principles-v1.md
+  - temp/2-requirements-v1.1.md
+  - temp/3-architecture-v0.3.md
+  - temp/4-build-plan-v0.2.md
+owner: governor
+feature: software-factory-gate0
+blocking: true
+prompt: >
+  Why this is asked: a separate virtual machine protects the owner's computer and
+  control-plane credentials, but projects kept as folders in one repository are
+  not confidential from one another. A project worker can potentially read other
+  folders, and its repository credential is not restrictable to one folder.
+  Option A: isolation protects the owner's machine, control plane and secrets;
+  cross-project confidentiality is not required. Project machines use sparse
+  checkouts, receive no unrelated secrets and are prevented from merging changes
+  outside their allowed paths, but the repository remains one trust domain.
+  Option B: projects must also be confidential from one another. Each project moves
+  to a separate repository with its own narrowly scoped credential, while shared
+  code is delivered through an explicit versioned dependency or broker.
+  What happens next: the security requirement and deployment topology will state
+  the chosen boundary explicitly before credentials or project machines are created.
+options:
+  - label: "A: Protect the owner, control plane and secrets; one trusted repository"
+    consequences:
+      services:
+        - existing lab repository
+      secrets:
+        - one repository-scoped GitHub App credential per project machine
+      ops_steps:
+        - use sparse checkouts
+        - withhold unrelated project secrets
+        - reject changes outside each project's allowed paths
+      cost: no additional repository hosting cost
+  - label: "B: Isolate projects from each other with separate repositories"
+    consequences:
+      services:
+        - one repository per project
+        - explicit shared-code distribution
+      secrets:
+        - a separately scoped GitHub App credential for each project repository
+      ops_steps:
+        - move each project to its own repository
+        - publish or broker shared code explicitly
+        - update project checkout and release flows
+      cost: more setup and ongoing release maintenance
+recommended: "A: Protect the owner, control plane and secrets; one trusted repository"
+arch_impact: true
