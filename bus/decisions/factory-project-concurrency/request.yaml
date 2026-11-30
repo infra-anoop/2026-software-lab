@@ -18,24 +18,26 @@ prompt: >
   once, while the proposed two-vCPU factory permits only two projects to execute
   batch work and leaves the others waiting. The intended promise must be explicit
   before the capacity test and cost estimate are accepted.
-  Option A: support two to four active projects, with at most two executing batch
-  work initially and the others durably queued. This keeps the fifteen-dollar
-  two-vCPU starting cost; capacity may rise later from measured queueing and load.
+  Option A: keep two to four projects concurrently in flight and exploit real
+  execution parallelism whenever delegated work is long enough, including
+  independent work within one project. The measured pool capacity controls how
+  many execute at the same instant; the design is not globally sequential.
   Option B: require two to four projects to execute batch work concurrently from
   the first release. This is the stronger throughput promise and likely requires
   at least the thirty-five-dollar four-vCPU pool unless measurement proves otherwise.
   What happens next: the requirements, architecture, capacity experiment and cost
   table will use the chosen meaning consistently before factory construction starts.
 options:
-  - label: "A: Two to four active projects; at most two execute initially"
+  - label: "A: Two to four projects concurrently in flight; parallelize work when safe"
     consequences:
       services:
         - exe.dev two-vCPU pool
       secrets: []
       ops_steps:
-        - durably queue projects above the execution limit
-        - measure queue delay and pool saturation
-      cost: fifteen dollars per month for the initial pool
+        - schedule long delegated tasks across projects
+        - parallelize independent work with disjoint paths inside a project
+        - measure safe simultaneous execution and resize when needed
+      cost: starts at fifteen dollars per month and may rise from measured load
   - label: "B: Two to four projects execute concurrently from the first release"
     consequences:
       services:
@@ -45,5 +47,5 @@ options:
         - prove the required capacity before the first release
         - resize the pool when two vCPUs do not pass
       cost: likely at least thirty-five dollars per month
-recommended: "A: Two to four active projects; at most two execute initially"
+recommended: "A: Two to four projects concurrently in flight; parallelize work when safe"
 arch_impact: true
