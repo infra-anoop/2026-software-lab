@@ -1,0 +1,218 @@
+# Software Factory: Implementation Conventions v1.0
+
+Dec 3, 2026 · Anoop Agarwal · design baseline
+
+## Purpose
+
+The other four design documents say what the factory is and why: Guiding Principles v1.0, Requirements v1.0, Architecture v1.0 and Build Plan v1.0. This one says where things go and what they look like, so that the agent building the factory starts from agreed shapes instead of rediscovering them. Anoop (the owner) is the only person who approves, merges and promotes.
+
+- **What it holds now:** the folder layout, the import rules, names and identifiers, and interface skeletons that follow from decisions already made (port protocols, packets, settings, role profiles, `LINEAGE.md`).
+- **What it does not hold yet:** code templates for a workflow module, an activity wrapper and a worker. They are added after Gate A, from what EXP7's spike shows about Temporal's idioms in practice.
+- **How to read the skeletons:** they fix names, responsibilities and required fields. They are a starting point, not a complete specification: an operation or field is added when the first implementation needs it (decision 40), and every change to a durable contract bumps its schema version.
+- **Precedence:** where this document and the other four disagree, the other four win, and the disagreement is fixed here by pull request.
+
+## Folder layout and import rules
+
+The full tree is in Build Plan v1.0, "Folder structure". The Python package follows uv's default `src` layout (`factory/pyproject.toml`, `factory/src/factory/`). Inside it, each folder has one job, and the folders fall on two sides of decision 40's boundary.
+
+| Folder | Side | Holds | May import |
+| --- | --- | --- | --- |
+| `domain/` | Engine-neutral | Models, packets, engine wire schemas, versioned contracts | Standard library, Pydantic |
+| `ports/` | Engine-neutral | The nine port protocols | `domain/` |
+| `steps/` | Engine-neutral | Shared step logic as plain functions that take ports as arguments | `domain/`, `ports/`, `guards/` |
+| `guards/` | Engine-neutral | Budget maths, slots logic, progress policy | `domain/`, `ports/` |
+| `mapper/` | Engine-neutral | Mapper and estimator | `domain/`, `ports/` |
+| `adapters/` | Vendor | One module (or subfolder) per vendor, each implementing one or more ports | `domain/`, `ports/`, its vendor's SDK |
+| `runtime/` | Temporal | `workflows/` (one module per workflow, plus `LINEAGE.md`), `activities.py` (thin wrappers around `steps/`), `workers.py` | Everything above, `temporalio` |
+| `surface/` | Engine-neutral | Status issue renderer, retrospective export | `domain/`, `ports/` |
+
+**Rules, enforced in CI by import-linter contracts in `pyproject.toml`:**
+
+- `domain/`, `ports/`, `steps/`, `guards/`, `mapper/` and `surface/` never import `temporalio`, `runtime/` or `adapters/`.
+- `adapters/` never import `runtime/` or `steps/`.
+- Only `runtime/workers.py` (and the composition code it calls) chooses which adapter fills which port.
+- Workflow modules import `domain/` and `runtime/activities.py` through Temporal's sandbox passthrough, as Temporal advises for models and activities kept in separate files; any other third-party import in a workflow module needs a written reason.
+- Data (`definition/`, `roles/`) holds no code; code holds no settings that belong in `definition/`.
+
+## Names and identifiers
+
+These come from Architecture v1.0 (reliability chain, releases, workflow runtime rules); the formats below are the agreed spelling.
+
+| Identifier | Format | Example | Rule |
+| --- | --- | --- | --- |
+| Parent workflow ID | `<project>/<work item>` | `smart-writer-v2/003-export` | Started with a reuse policy that refuses a second run while one is open and refuses reusing a closed ID; the work item is also recorded once in the coordination store under a unique key |
+| Task child workflow ID | `<project>/<work item>/<task>` | `smart-writer-v2/003-export/T007` | Task ID as written in `tasks.md` |
+| Step ID | `<workflow ID>/<step name>/<iteration>` | `smart-writer-v2/003-export/T007/fix_loop/2` | Built only from replay-stable values, so a replay produces the same ID |
+| Idempotency key | `<run ID>:<step ID>` |  | Carried by every step with an outside effect; enforced by the destination or the coordination store |
+| Project step task queue | `step.<project>.<factory version>` | `step.smart-writer-v2.v1.3.0` | One step worker per project VM; every project step sets a Schedule-To-Start timeout |
+| Control-side step task queue | `control.<factory version>` | `control.v1.3.0` | Control VM's step worker; never registers agent steps |
+| Factory version | `factory-vX.Y.Z` tag; `vX.Y.Z` in queue names | `factory-v1.3.0` | Set by `factory_version` in `definition/factory.yaml`; Worker Versioning's deployment version on the control VM is named after it |
+| Search attributes | `project`, `task`, `role` |  | Set on every run; the learning ledger records the same fields |
+| Role profile version | Integer in the profile's front matter | `version: 4` | Recorded in every ledger row |
+| Schema version | Integer field `schema_version` on every durable contract | `schema_version: 1` | A run keeps the versions it started with |
+
+A Feature's work item is its spec folder name under `specs/` (for example `003-export`), taken from the design pull request that carries the `factory:design` label (decision 42). Work-item IDs and task IDs never contain secrets, personal data or free text from agents (decision 21).
+
+## Port protocol skeletons
+
+The nine ports from Architecture v1.0, "Ports and adapters", as `typing.Protocol` classes in `ports/`. Names and responsibilities are fixed; argument and result types are models in `domain/`. Methods are added only when the first implementation needs them. Async is used where the caller is an activity or a worker.
+
+```python
+class WorkflowEngine(Protocol):          # thin; used by DecisionChannel, surface/ and tooling, never by workflows
+    async def start(self, request: RunStart) -> RunRef: ...
+    async def signal(self, run: RunRef, signal: DecisionSignal) -> None: ...
+    async def cancel(self, run: RunRef, reason: str) -> None: ...
+    async def list_runs(self, query: RunQuery) -> list[RunStatus]: ...   # by search attribute
+    def details_link(self, run: RunRef) -> str: ...
+
+class AgentRunner(Protocol):
+    capabilities: AgentCapabilities      # resumable, live_usage, headless
+    async def start(self, job: AgentJob) -> AgentHandle: ...
+    async def progress(self, handle: AgentHandle) -> AgentProgress: ...   # lifecycle state, last activity
+    async def usage(self, handle: AgentHandle) -> UsageSnapshot: ...
+    async def cancel(self, handle: AgentHandle) -> CancelAck: ...         # returns only when the agent is confirmed stopped
+    async def result(self, handle: AgentHandle) -> AgentResult: ...       # typed result, exit semantics
+    async def cleanup(self, handle: AgentHandle) -> None: ...             # guaranteed to leave no agent process
+
+class ComputeProvider(Protocol):
+    async def clone_from_golden(self, project: ProjectId) -> VmRef: ...
+    async def start(self, vm: VmRef) -> None: ...
+    async def stop(self, vm: VmRef) -> None: ...
+    async def status(self, vm: VmRef) -> VmStatus: ...
+
+class UsageMeter(Protocol):
+    async def snapshot(self, step: StepRef) -> UsageSnapshot: ...          # during a running step
+    async def run_total(self, run: RunRef) -> UsageTotal: ...
+    async def daily_totals(self, day: date) -> list[UsageTotal]: ...
+
+class DecisionChannel(Protocol):
+    async def open(self, request: DecisionRequest) -> DecisionRef: ...
+    async def remind(self, ref: DecisionRef) -> None: ...
+    async def read_answer(self, ref: DecisionRef) -> DecisionAnswer | None: ...
+    async def close(self, ref: DecisionRef, lock: DecisionLock) -> None: ...
+
+class WorkspaceGit(Protocol):            # testable without GitHub
+    async def checkout(self, branch: BranchRef, base: CommitSha) -> Workspace: ...
+    async def diff(self, ws: Workspace, base: CommitSha) -> Diff: ...
+    async def commit(self, ws: Workspace, message: str, paths: list[str]) -> CommitSha: ...
+    async def checkpoint(self, ws: Workspace) -> CommitSha: ...
+    async def changed_paths(self, ws: Workspace, base: CommitSha) -> list[str]: ...
+
+class Forge(Protocol):
+    async def push(self, ws: Workspace, expected: CommitSha, key: IdempotencyKey) -> None: ...
+    async def open_pull_request(self, spec: PullRequestSpec, key: IdempotencyKey) -> PullRequestRef: ...
+    async def comment(self, target: PullRequestRef, body: str, key: IdempotencyKey) -> None: ...
+    async def ci_status(self, ref: CommitSha) -> CiStatus: ...
+
+class LearningLedger(Protocol):          # append-only
+    async def append(self, row: LedgerRow, key: IdempotencyKey) -> None: ...
+    async def export_csv(self, since: date) -> Path: ...
+
+class CoordinationStore(Protocol):       # every operation atomic
+    async def claim_slot(self, project: ProjectId, run: RunRef) -> SlotClaim: ...   # granted, shared or waiting
+    async def release_slot(self, project: ProjectId, run: RunRef) -> None: ...
+    async def record_lock(self, lock: DecisionLock) -> None: ...
+    async def use_lock(self, request_id: str, run: RunRef, expected_state: str) -> bool: ...  # single use
+    async def claim_key(self, key: IdempotencyKey) -> bool: ...
+    async def register_work_item(self, item: WorkItemId) -> bool: ...
+```
+
+**Contract tests** live in `tests/contract/`, one suite per port, run against every adapter of that port. Each covers the cases that apply: a step dies mid-way, a duplicate start, cancellation, a timeout, usage unavailable, provider unreachable.
+
+## Packets and versioned contracts
+
+Packets are Pydantic models in `domain/`, committed to git as files, with JSON Schemas generated from them (part 16). Shapes follow Superpowers v7.0.2 where it has one. Every packet carries `schema_version`. The fields below are the minimum the design relies on; more are added when an implementation needs them.
+
+| Packet | Written by | Minimum fields |
+| --- | --- | --- |
+| TaskPacket | Parent workflow, for each task | task ID, base commit, branch, brief path, role, agent, model, timeout, budget, planned paths, milestones |
+| StatusPacket | Implementer step | status (`DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, `BLOCKED`), report path, head commit, concerns |
+| ReviewVerdict | Task reviewer | spec verdict, quality verdict, findings with severity, items it could not verify |
+| RevisionReport | Implementer in the fix loop | findings addressed, findings disputed with reasons, head commit |
+| Ruling | Adjudicator | outcome (park, or smallest unblocking change), reasoning, findings ruled on |
+| RunResult | Parent workflow at the end | outcome, pull request, actual cost and time, rounds, rulings, escalations |
+| RunPlan | Mapper | per task: workflow, settings, role, agent, model, budget, likely duration, deadline, dependencies, planned paths |
+| Estimate | Estimator | per task: type, parameters with reasons, likely and pessimistic cost and time; roll-up by cost driver |
+| DecisionRequest | Any step that needs Anoop | request ID (unpredictable), run ID, question, options, expected state |
+| DecisionLock | Control VM, from Anoop's comment | request ID, run ID, expected state, answer, used flag (single use) |
+| AmendmentRequest | An agent, against a locked spec or plan | class (1 to 4), affected sections, proposed change, affected tasks |
+
+**Engine wire schemas** are separate, smaller models in `domain/`: what passes through Temporal. They carry references only (paths, commit SHAs, IDs, digests, budget figures, short statuses), never a brief, a report or agent output (decision 21).
+
+**Versioned contracts.** Packets, run plans, role profiles, step inputs and results, ledger rows and settings each carry `schema_version`. A run reads and writes the versions it started with; a newer version adds fields with defaults rather than changing the meaning of existing ones.
+
+## Settings, role profiles and LINEAGE.md
+
+**Settings** live in `factory/definition/` as YAML, each file validated against a Pydantic model in `domain/` at load time, each with `schema_version`. A run loads its settings once at the start and records them in its history.
+
+| File | Holds |
+| --- | --- |
+| `factory.yaml` | `factory_version`; projects executing at once (initially 2); tasks per project (default 1); ceiling multiple (5); Temporal stop threshold in dollars a month (decision 43) |
+| `venues.yaml` | Per venue: what it may run, limits, concurrency settings |
+| `agents.yaml` | Per agent CLI and billing channel: how it is called, models offered, capability flags |
+| `workflows.yaml` | Per workflow: reviewers, rounds, loop caps, test review, models per role |
+| `prices.yaml` | Per model and channel: dollars per input and output token, effective price per request or credit, remaining allowance |
+| `policy.yaml` | Ordered rules that pick venue and channel |
+| `projects/<project>.yaml` | Project folder, interactive venue, secrets source, budget share, design-phase budget (decision 42), `test_paths` and `test_command` (used by the test-first check) |
+
+**Role profiles** live in `factory/roles/`, one Markdown file per role, with YAML front matter and a body:
+
+```markdown
+---
+role: task-reviewer
+version: 4
+schema_version: 1
+model: <default model>
+channel: <default billing channel>
+reads: [TaskPacket, StatusPacket]
+writes: [ReviewVerdict]
+based_on: vendor/superpowers-7.0.2/<file>   # when adapted from Superpowers
+---
+## Purpose
+## Instructions
+## Rubric        (reviewers and the adjudicator only)
+```
+
+Profiles change only through the Change workflow (by hand until step 11), one or two roles per iteration; every change bumps `version`.
+
+**`LINEAGE.md`** sits in `runtime/workflows/` and has one table, updated by every change to the catalog:
+
+| Element | Source | Version | Licence | What we changed |
+| --- | --- | --- | --- | --- |
+| e.g. Feature lifecycle shape | Spec Kit `speckit` workflow | pinned with the CLI | MIT | Rewritten as a Temporal Python workflow; `implement` replaced by Task children; gates become decision waits |
+
+## Errors, tests and what arrives at Gate A
+
+**Error classes** (Architecture v1.0, workflow runtime rule 4), defined once in `domain/` and raised by steps; `runtime/activities.py` maps them to Temporal's retryable and non-retryable failures.
+
+| Class | Retryable | Examples |
+| --- | --- | --- |
+| Infrastructure | Yes, by policy | Provider unreachable, VM lost, "no worker" after a Schedule-To-Start timeout |
+| Validation | Once, with the exact errors; then no | Malformed packet; a second validation failure is final |
+| Budget stop | No | 5× ceiling reached; task deadline passed |
+| Progress stop | No | Under 20% progress at the estimate |
+| Guard stop | No | Lost contact, evidence missing after its retry, test-first violation |
+
+Each class maps to an outcome the workflow branches on; agent steps retry only from the last checkpoint commit.
+
+**Tests**
+
+| Kind | Where | Runs |
+| --- | --- | --- |
+| Unit tests | `tests/` beside each folder's concerns | CI on every pull request |
+| Contract tests | `tests/contract/`, one suite per port | CI, against every adapter of the port |
+| Replay tests | `tests/replay/`, recorded histories | CI, against the current workflow code |
+| Workflow tests | Temporal's test environment, with time skipping and activity mocking | CI |
+| Guard drills and failure tests | `drills/`, with stub agents | Before Gate B, and before every promotion |
+| Import rules | import-linter contracts in `pyproject.toml` | CI |
+
+Code tasks are test-first: the implementer's first commit holds only tests, and they fail when checked out alone (decision 37).
+
+**Added after Gate A, from EXP7's spike:**
+
+- A workflow module template: imports through the sandbox passthrough, settings loaded once, loop caps from settings, signals and child workflows in the shapes the spike proved.
+- An activity wrapper template: heartbeats with phase and current call, from a concurrent task that keeps running while the agent is busy in a model call; that task reads the usage meter about every 30 seconds and puts the latest figure in the heartbeat details, and a reading older than two intervals counts as unavailable, so elapsed time becomes the clock; cancellation handling; error-class mapping; idempotency key use.
+- A worker template: Worker Versioning on the control VM; one project queue per VM with its Schedule-To-Start timeout; adapter composition.
+- The detailed workflow runtime protocol and replay-test pattern (decision 35).
+
+If Gate A switches the engine to DBOS, `runtime/` and these templates are rewritten; everything above `runtime/` stays.
