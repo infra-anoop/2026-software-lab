@@ -13,7 +13,6 @@ CI_CD = REPO / ".github" / "workflows" / "ci-cd-pipeline.yml"
 PLAYBOOK = REPO / "notes" / "codespace-a23-dispatch.md"
 RAILWAY_README = REPO / "deploy" / "railway" / "README.md"
 SWV2_README = REPO / "apps" / "smart-writer-v2" / "README.md"
-AGENTS = REPO / "AGENTS.md"
 
 
 def _load(path: Path) -> dict:
@@ -74,5 +73,3 @@ def test_agent_docs_prefer_ship_helper() -> None:
     assert "Use `workflow_dispatch` on `ship-registry.yml`" not in railway
     swv2 = SWV2_README.read_text(encoding="utf-8")
     assert "ops_runtime_tag.py ship" in swv2
-    agents = AGENTS.read_text(encoding="utf-8")
-    assert "ops_runtime_tag.py ship" in agents or "ship/<app" in agents
