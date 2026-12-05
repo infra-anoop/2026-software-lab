@@ -1,6 +1,4 @@
 # DEPRECATED — use Spec Kit template
 
-Canonical template: `.specify/templates/overrides/spec.md` (lab) wrapping Spec Kit practice.
+Canonical template: `.specify/templates/spec-template.md` (Spec Kit).
 Create specs with skill **`speckit-specify`**.
-
-See `docs/agent-os/README.md`.
