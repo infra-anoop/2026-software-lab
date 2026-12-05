@@ -54,19 +54,6 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 ## Outline
 
-**Lab overlay — implement loop (constitution §F–H). Fail closed; do not skip.**
-
-- **Main session = orchestrator** (dialogue + packets + spawn). **Default real work = worker** per `docs/agent-os/SPAWN_WORKER.md`. Do **not** wait for the human to ask to delegate.
-- **Default path:** write/update `notes/packets/<id>.md` → spawn worker with `notes/packets/_WORKER_PROMPT.md` pointer → prefer **background** so this chat stays free → triage handoff in product language.
-- **Tiny-glue exception only:** short docs/locks/packet meta (see `SPAWN_WORKER.md`). If unsure → worker.
-- **Schedule** from `tasks.md` **Dependencies & Execution Order** and MUST lines, not from T-number sequence alone.
-- **Parallelism:** `[P]` + disjoint owned paths → spawn parallel workers automatically. Overlap → serial. Do not ask the human if parallel is OK.
-- **Open Decisions (§G / §G.1 / §G.2):** Before first product implement for a feature, require `FINISH_BAR.md` with **Implement unblocked: yes** (§G.2). Before a task that depends on deferred content, read Open Decisions — if `who: human` and `status: open`, **STOP**. After architecture-affecting locks, complete **§G.1** (`PLAN_DELTA.md` …) before dependent packets. `[HITL]` / `[OD:D#]` hard stops. `waived` = out of version.
-- **T\***: when red contract/catalog-auto tests for a slice exist, spawn per `docs/agent-os/SPAWN_REVIEWER.md`. Human-facing text = packet path + deposit path. Then **stop** for Blockers and **product**-tagged Debates. After those locks are in `TEST_REVIEW.md`, resume **without asking**. Process-tagged Debates / Nit/Later may be agent-adjudicated.
-- **Human chat:** product Debates, Open Decisions, missing decisions, invariant conflicts, unblockable DoD — in product language. Git is the bus. Do not ask what is next. Do not paste briefs.
-- **Anti-theater:** workers must land DoD; main verifies. End at MVP/checkpoint in `tasks.md`.
-- **End:** stop at the MVP / checkpoint named in `tasks.md`. Do not start later plan phases unless the human or an implement packet already scoped them.
-
 1. Run `.specify/scripts/bash/check-prerequisites.sh --json --require-tasks --include-tasks` from repo root and parse FEATURE_DIR and AVAILABLE_DOCS list. All paths must be absolute. For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
 
 2. **Check checklists status** (if FEATURE_DIR/checklists/ exists):
@@ -165,9 +152,7 @@ You **MUST** consider the user input before proceeding (if not empty).
 6. Execute implementation following the task plan:
    - **Phase-by-phase execution**: Complete each phase before moving to the next
    - **Respect dependencies**: Run sequential tasks in order, parallel tasks [P] can run together
-   - **Follow TDD approach**: Execute test tasks before their corresponding implementation tasks. Tests must be **red** before product code for that slice.
-   - **Lab test review:** When contract tests or `acceptance.md` `how: auto` tests exist, do **not** implement matching product code until `FEATURE_DIR/TEST_REVIEW.md` exists and T* Blockers + **product**-tagged Debates are resolved or accepted. **Spawn** the reviewer per `docs/agent-os/SPAWN_REVIEWER.md` (review packet + `TEST_REVIEW_PROMPT.md`). Do **not** ask the human to paste the brief. After locks are in `TEST_REVIEW.md`, **continue** matching impl. Skip this gate for scaffold-only (no contract/auto tests yet). Nit/Later and **process**-tagged Debates may be agent-adjudicated (§F).
-   - **Open Decisions:** Do not execute product work that invents content for open `who: human` rows (§G). Refuse feature implement until `FINISH_BAR.md` shows **Implement unblocked: yes** (§G.2). After architecture-affecting locks, refuse dependent impl until `PLAN_DELTA.md` §G.1 checklist is complete.
+   - **Follow TDD approach**: Execute test tasks before their corresponding implementation tasks
    - **File-based coordination**: Tasks affecting the same files must run sequentially
    - **Validation checkpoints**: Verify each phase completion before proceeding
 
@@ -179,10 +164,11 @@ You **MUST** consider the user input before proceeding (if not empty).
    - **Polish and validation**: Unit tests, performance optimization, documentation
 
 8. Progress tracking and error handling:
-   - Commit/push is the progress bus (lab overlay). Do **not** ask the human what is next after a finished slice.
+   - Report progress after each completed task
    - Halt execution if any non-parallel task fails
    - For parallel tasks [P], continue with successful tasks, report failed ones
-   - Escalate only for missing decisions, invariant conflicts, or unblockable DoD
+   - Provide clear error messages with context for debugging
+   - Suggest next steps if implementation cannot proceed
    - **IMPORTANT** For completed tasks, make sure to mark the task off as [X] in the tasks file.
 
 9. Completion validation:
@@ -234,8 +220,7 @@ Report final status with summary of completed work.
 
 ## Done When
 
-- [ ] Tasks in the **MVP/checkpoint** named in tasks.md completed and marked `[X]` (not necessarily every later-phase task)
-- [ ] Implementation validated against specification, plan, and test coverage for that checkpoint
+- [ ] All tasks in tasks.md completed and marked `[X]`
+- [ ] Implementation validated against specification, plan, and test coverage
 - [ ] Extension hooks dispatched or skipped according to the rules in Mandatory Post-Execution Hooks above
 - [ ] Completion reported to user with summary of completed work
-- [ ] If a T* gate is open: review spawned or Debates awaiting human — not “what next”

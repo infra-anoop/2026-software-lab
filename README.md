@@ -1,7 +1,7 @@
 # 2026-software-lab
 A monorepo to work on 2026 hacks, POCs and experiments
 
-**Agent OS (SDD):** [`AGENTS.md`](./AGENTS.md) · map [`docs/agent-os/README.md`](./docs/agent-os/README.md)
+**Agents:** [`AGENTS.md`](./AGENTS.md) · factory [`factory/README.md`](./factory/README.md)
 
 Cattle-First Dev & Deploy Cheat Sheet (Codespaces + Cursor + Nix + uv + GitHub Actions + Railway)
 Guiding Principle
@@ -133,7 +133,7 @@ pip install ad-hoc inside the container = pet behavior
 
 If you install something manually, add it to that app's pyproject.toml and re-lock (uv lock)
 
-Layer 5 — Editor Behavior & Guardrails: .cursorrules (operated by Cursor)
+Layer 5 — Editor Behavior & Guardrails: .cursor/rules/ (operated by Cursor)
 
 This is your “design-time constraints and conventions” layer for how Cursor assists you.
 
@@ -153,7 +153,7 @@ It’s not a build system, but it prevents drift
 
 Gotchas
 
-.cursorrules is only as effective as the editor honoring it
+.cursor/rules/ is only as effective as the editor honoring it
 
 Treat it as guardrails, not enforcement—enforcement belongs in CI
 
@@ -251,7 +251,7 @@ Must-haves
 
 ✅ .github/workflows/*.yml defines build/test/deploy automation (CI/CD as cattle)
 
-✅ .cursorrules defines editor guardrails (prevents accidental drift)
+✅ .cursor/rules/ defines editor guardrails (prevents accidental drift)
 
 ✅ Secrets live in GitHub/Railway secret stores, never in repo
 
