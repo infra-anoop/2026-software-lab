@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,9 @@ BANNED = (
     "secrets.RAILWAY_TOKEN",
     "secrets.INFISICAL_TOKEN",
 )
+USES_LINE = re.compile(r"^\s*(?:-\s+)?uses:\s*['\"]?([^'\"\s#]+)['\"]?\s*(#.*)?$")
+PINNED = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+VERSION_COMMENT = re.compile(r"^#\s*v\d+(\.\d+)*$")
 
 
 def _load(name: str) -> dict:
@@ -40,6 +44,34 @@ def _index(steps: list[dict], name_part: str) -> int:
     hits = [i for i, s in enumerate(steps) if name_part in str(s.get("name", ""))]
     assert len(hits) == 1, (name_part, hits)
     return hits[0]
+
+
+def _uses(name: str) -> list[tuple[str, str | None]]:
+    """Every ``uses:`` value in a workflow, with its trailing comment."""
+    out = []
+    for line in (WORKFLOWS / name).read_text(encoding="utf-8").splitlines():
+        m = USES_LINE.match(line)
+        if m:
+            out.append((m.group(1), m.group(2)))
+    return out
+
+
+def _vault_workflows() -> list[str]:
+    """Workflows that log in to Infisical, plus the local workflows they call (transitively)."""
+    todo = [
+        p.name for p in WORKFLOWS.glob("*.yml")
+        if "scripts/infisical_oidc_login.py" in p.read_text(encoding="utf-8")
+    ]
+    seen: set[str] = set()
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        for ref, _ in _uses(name):
+            if ref.startswith("./.github/workflows/"):
+                todo.append(Path(ref).name)
+    return sorted(seen)
 
 
 def _grants_id_token(block: dict) -> bool:
@@ -62,6 +94,38 @@ def test_railway_token_comes_from_infisical_after_oidc_login(name: str) -> None:
         if "RAILWAY_TOKEN" in yaml.safe_dump(s) and i not in (i_auth, i_rw)
     ]
     assert all(i > i_rw for i in users)
+
+
+def test_vault_workflows_include_every_railway_workflow() -> None:
+    assert set(RAILWAY_WORKFLOWS) <= set(_vault_workflows())
+
+
+@pytest.mark.parametrize("name", _vault_workflows())
+def test_vault_workflows_pin_third_party_actions_to_commit_sha(name: str) -> None:
+    uses = _uses(name)
+    assert uses
+    for ref, comment in uses:
+        if ref.startswith("./"):
+            continue
+        assert PINNED.match(ref), f"{name}: {ref} is not pinned to a full commit SHA"
+        assert comment and VERSION_COMMENT.match(comment.strip()), (
+            f"{name}: {ref} needs a trailing version comment like '# v4.2.2'"
+        )
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "      - uses: actions/checkout@v4",
+        "        uses: actions/checkout@main",
+        "        uses: 'docker/login-action@v3.7.0'",
+        "        uses: actions/checkout@11d5960a # v4.4.0",
+    ],
+)
+def test_pin_check_rejects_tags_branches_and_short_shas(line: str) -> None:
+    m = USES_LINE.match(line)
+    assert m
+    assert not PINNED.match(m.group(1))
 
 
 @pytest.mark.parametrize("name", sorted(p.name for p in WORKFLOWS.glob("*.yml")))
