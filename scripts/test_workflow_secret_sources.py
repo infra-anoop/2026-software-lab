@@ -1,4 +1,5 @@
-"""Contract: workflow secrets come from Infisical through GitHub OIDC only (no repo-secret fallbacks)."""
+"""Contract: workflow secrets come from Infisical through GitHub OIDC only (no repo-secret
+fallbacks), and every third-party action is pinned to a full commit SHA."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ import pytest
 import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+ALL_WORKFLOWS = sorted(p.name for p in [*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")])
 RAILWAY_WORKFLOWS = (
     "deploy.yml",
     "smoke-test.yml",
@@ -50,28 +52,12 @@ def _uses(name: str) -> list[tuple[str, str | None]]:
     """Every ``uses:`` value in a workflow, with its trailing comment."""
     out = []
     for line in (WORKFLOWS / name).read_text(encoding="utf-8").splitlines():
-        m = USES_LINE.match(line)
-        if m:
-            out.append((m.group(1), m.group(2)))
-    return out
-
-
-def _vault_workflows() -> list[str]:
-    """Workflows that log in to Infisical, plus the local workflows they call (transitively)."""
-    todo = [
-        p.name for p in WORKFLOWS.glob("*.yml")
-        if "scripts/infisical_oidc_login.py" in p.read_text(encoding="utf-8")
-    ]
-    seen: set[str] = set()
-    while todo:
-        name = todo.pop()
-        if name in seen:
+        if "uses:" not in line or line.lstrip().startswith("#"):
             continue
-        seen.add(name)
-        for ref, _ in _uses(name):
-            if ref.startswith("./.github/workflows/"):
-                todo.append(Path(ref).name)
-    return sorted(seen)
+        m = USES_LINE.match(line)
+        assert m, f"{name}: cannot parse {line.strip()!r}; write it as 'uses: <ref> # <version>'"
+        out.append((m.group(1), m.group(2)))
+    return out
 
 
 def _grants_id_token(block: dict) -> bool:
@@ -96,12 +82,8 @@ def test_railway_token_comes_from_infisical_after_oidc_login(name: str) -> None:
     assert all(i > i_rw for i in users)
 
 
-def test_vault_workflows_include_every_railway_workflow() -> None:
-    assert set(RAILWAY_WORKFLOWS) <= set(_vault_workflows())
-
-
-@pytest.mark.parametrize("name", _vault_workflows())
-def test_vault_workflows_pin_third_party_actions_to_commit_sha(name: str) -> None:
+@pytest.mark.parametrize("name", ALL_WORKFLOWS)
+def test_workflows_pin_third_party_actions_to_commit_sha(name: str) -> None:
     uses = _uses(name)
     assert uses
     for ref, comment in uses:
@@ -128,7 +110,7 @@ def test_pin_check_rejects_tags_branches_and_short_shas(line: str) -> None:
     assert not PINNED.match(m.group(1))
 
 
-@pytest.mark.parametrize("name", sorted(p.name for p in WORKFLOWS.glob("*.yml")))
+@pytest.mark.parametrize("name", ALL_WORKFLOWS)
 def test_no_repo_secret_fallbacks(name: str) -> None:
     text = (WORKFLOWS / name).read_text(encoding="utf-8")
     for banned in BANNED:

@@ -54,7 +54,7 @@ jobs:
       ship_include: ${{ steps.set.outputs.ship_include }}
       deploy_include: ${{ steps.set.outputs.deploy_include }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Build matrix JSON from apps/registry.json
         id: set
