@@ -140,6 +140,18 @@ def test_required_flag_must_match_settings() -> None:
     assert any("OPENAI_API_KEY" in e and "required: true" in e for e in errors)
 
 
+def test_tooling_ref_missing_field_fails() -> None:
+    schema = _base_schema()
+    schema["tooling"] = {"RAILWAY_TOKEN": {"project": "lab-deploy", "env": "prod", "path": "/"}}
+    errors = vss.validate_schema(
+        schema,
+        enabled_app_ids=["demo-app"],
+        catalogs={"demo-app": (("OPENAI_API_KEY",), ("OPENAI_API_KEY", "LOGFIRE_TOKEN"))},
+        railway_envs_by_app={"demo-app": {"production"}},
+    )
+    assert any("tooling.RAILWAY_TOKEN" in e for e in errors)
+
+
 def test_copy_isolation() -> None:
     """sanity: mutating a copy does not break base fixture shape."""
     a = _base_schema()

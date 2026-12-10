@@ -1,7 +1,7 @@
 # Supabase schema (P6)
 
 Versioned DDL for tables the Python apps already write. **Schema lives in git.**
-Secrets stay in Railway / local `.env` — never commit them.
+Secrets live in Infisical (`lab-deploy` / `prod`, mapped in `deploy/secrets/schema.yaml`) and reach Railway through the sync ops tag; a local `.env` is for development only. Never commit them.
 
 | File | Tables | Used by |
 |------|--------|---------|

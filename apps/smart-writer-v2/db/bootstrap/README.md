@@ -13,7 +13,7 @@ The schemas are owned by the role that runs the script (`postgres` in the SQL ed
 
 Nobody runs this file by hand. The ops tag `db/smart-writer-v2/<environment>` (packet `notes/packets/2026-10-03-lab-db-bootstrap.md`; spec 002 T109–T112) does it:
 
-1. It reads `SUPABASE_ACCESS_TOKEN` and the environment's password from Infisical (read-only CI login). The passwords are `SMART_WRITER_V2_DB_PASSWORD` and `SMART_WRITER_V2_STAGING_DB_PASSWORD`, seeded by the governor.
+1. It reads `SUPABASE_ACCESS_TOKEN` and the environment's password from Infisical (read-only GitHub OIDC login). The token and `SMART_WRITER_V2_DB_PASSWORD` are in `lab-deploy` / `prod`; `SMART_WRITER_V2_STAGING_DB_PASSWORD` is in `lab-dev` / `staging` (all at path `/`, declared in `deploy/db/smart-writer-v2.yml`).
 2. It sends this file to the Supabase Management API with the two `EDIT` values filled in.
 3. It logs in as the new login and proves isolation.
 

@@ -64,13 +64,16 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-24.11";
+    # Only for the infisical CLI in the dev shell (24.11 ships 0.31.2); pinned commit.
+    nixpkgs-unstable.url = "github:NixOS/nixpkgs/9215894a320ddc5c43b6bae70a5aee66b7fe061a";
     flake-utils.url = "github:numtide/flake-utils";
   };
 
-  outputs = { self, nixpkgs, flake-utils }:
+  outputs = { self, nixpkgs, nixpkgs-unstable, flake-utils }:
     flake-utils.lib.eachDefaultSystem (system:
       let
         pkgs = import nixpkgs { inherit system; };
+        pkgsUnstable = import nixpkgs-unstable { inherit system; };
         lib = pkgs.lib;
 
         # ─────────────────────────────────────────────────────────────────────
@@ -95,12 +98,12 @@
           openssl
         ];
 
-        devOnlyTools = with pkgs; [
+        devOnlyTools = (with pkgs; [
           git
           gh
           gcc
           pkg-config
-        ];
+        ]) ++ [ pkgsUnstable.infisical ];
 
         # Resolve apps/<id> from flake root; `app.path` must match registry (validated in YAML).
         appSrc = app: ./. + "/${app.path}";

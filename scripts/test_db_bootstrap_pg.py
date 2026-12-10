@@ -44,12 +44,11 @@ if psycopg is not None:
 
 REPO = Path(__file__).resolve().parents[1]
 APP = "smart-writer-v2"
-PROJECT = "2026-software-lab"
 TOKEN = "sbp_pg_tests_dummy_token"
-TOKEN_KEY = (PROJECT, "production", "/", "SUPABASE_ACCESS_TOKEN")
+TOKEN_KEY = ("lab-deploy", "prod", "/", "SUPABASE_ACCESS_TOKEN")
 PW_KEY = {
-    "production": (PROJECT, "production", "/", "SMART_WRITER_V2_DB_PASSWORD"),
-    "staging": (PROJECT, "production", "/", "SMART_WRITER_V2_STAGING_DB_PASSWORD"),
+    "production": ("lab-deploy", "prod", "/", "SMART_WRITER_V2_DB_PASSWORD"),
+    "staging": ("lab-dev", "staging", "/", "SMART_WRITER_V2_STAGING_DB_PASSWORD"),
 }
 SWV2_SCHEMAS = tuple(
     f"swv2_{e}{suffix}" for e in ("prod", "staging") for suffix in ("", "_langgraph", "_queue")

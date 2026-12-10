@@ -49,7 +49,7 @@ def test_live_refuses_without_token(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.delenv("RAILWAY_WORKSPACE_TOKEN", raising=False)
+    monkeypatch.setenv("RAILWAY_WORKSPACE_TOKEN", "ws-not-read")
     monkeypatch.delenv("RAILWAY_TOKEN", raising=False)
     code = vrb.main(["--app-id", "research-auditor", "--environment", "production"])
     assert code == 1

@@ -10,7 +10,7 @@
 
 Manual bootstrap only (local CLI or workflow_dispatch). Not part of v* ship.
 
-Auth: RAILWAY_WORKSPACE_TOKEN (preferred) or RAILWAY_TOKEN.
+Auth: RAILWAY_TOKEN.
 API: https://backboard.railway.com/graphql/v2
 
 Exactly one of --dry-run | --apply is required.
@@ -102,7 +102,7 @@ def _err(msg: str) -> None:
 
 
 def select_railway_token(environ: Mapping[str, str]) -> str | None:
-    """Prefer RAILWAY_WORKSPACE_TOKEN, else RAILWAY_TOKEN (same as deploy.yml)."""
+    """RAILWAY_TOKEN only (same as deploy.yml)."""
     return rgql.select_railway_token(environ)
 
 
@@ -636,7 +636,7 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Ensure Railway project/environment/service and a public "
             "service domain from deploy/railway/<environment>/<app_id>.yml. "
-            "Auth: RAILWAY_WORKSPACE_TOKEN (preferred) or RAILWAY_TOKEN. "
+            "Auth: RAILWAY_TOKEN. "
             "Workspace for project create: auto-resolve when the token sees "
             "exactly one workspace (fail closed on 0/N)."
         ),
@@ -689,7 +689,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     token = select_railway_token(os.environ)
     if not token:
         _err(
-            "apply requires RAILWAY_WORKSPACE_TOKEN (preferred) or RAILWAY_TOKEN "
+            "apply requires RAILWAY_TOKEN "
             "(or pass --dry-run)"
         )
         return 1

@@ -19,11 +19,10 @@ class RailwayGraphqlError(RuntimeError):
 
 
 def select_railway_token(environ: Mapping[str, str]) -> str | None:
-    """Prefer RAILWAY_WORKSPACE_TOKEN, else RAILWAY_TOKEN (deploy/provision/sync)."""
-    for key in ("RAILWAY_WORKSPACE_TOKEN", "RAILWAY_TOKEN"):
-        raw = environ.get(key, "")
-        if isinstance(raw, str) and raw.strip():
-            return raw.strip()
+    """Return RAILWAY_TOKEN (read from Infisical lab-deploy/prod by the workflows), or None."""
+    raw = environ.get("RAILWAY_TOKEN", "")
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
     return None
 
 

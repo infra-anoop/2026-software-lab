@@ -2,7 +2,7 @@
 # Reusable: Post-Deploy Smoke Test (Railway)
 # ------------------------------------------------------------------------------
 # Derives the Railway public URL via GraphQL and curls /health.
-# Requires: RAILWAY_WORKSPACE_TOKEN (preferred) or RAILWAY_TOKEN
+# Requires: GitHub OIDC → Infisical; RAILWAY_TOKEN from lab-deploy/prod
 # Config: deploy/railway/<environment>/<app_id>.yml (see apps/registry.yaml)
 #
 # Preferred agent path: ship/<app_id>/<environment> via ship-one.yml.
@@ -46,10 +46,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install jq + yq
         env:
@@ -61,19 +62,6 @@ jobs:
             "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64"
           sudo chmod +x /usr/local/bin/yq
           yq --version
-
-      - name: Select Railway token (workspace preferred)
-        run: |
-          if [ -n "${{ secrets.RAILWAY_WORKSPACE_TOKEN }}" ]; then
-            echo "RAILWAY_TOKEN_EFFECTIVE=${{ secrets.RAILWAY_WORKSPACE_TOKEN }}" >> "$GITHUB_ENV"
-            echo "Using RAILWAY_WORKSPACE_TOKEN"
-          elif [ -n "${{ secrets.RAILWAY_TOKEN }}" ]; then
-            echo "RAILWAY_TOKEN_EFFECTIVE=${{ secrets.RAILWAY_TOKEN }}" >> "$GITHUB_ENV"
-            echo "Using RAILWAY_TOKEN"
-          else
-            echo "❌ No Railway token found. Set secrets.RAILWAY_WORKSPACE_TOKEN (preferred) or secrets.RAILWAY_TOKEN."
-            exit 1
-          fi
 
       - name: Load Railway names from deploy config
         id: cfg
@@ -111,10 +99,32 @@ jobs:
           echo "  service: $SERVICE_NAME"
           echo "  environment: $ENV_NAME"
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+
+      - name: Infisical auth (OIDC)
+        env:
+          INFISICAL_MACHINE_IDENTITY_ID: ${{ vars.INFISICAL_MACHINE_IDENTITY_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${INFISICAL_MACHINE_IDENTITY_ID:-}" ]; then
+            echo "❌ configure Infisical machine identity id (vars.INFISICAL_MACHINE_IDENTITY_ID)"
+            exit 1
+          fi
+          TOKEN=$(uv run scripts/infisical_oidc_login.py)
+          echo "::add-mask::$TOKEN"
+          echo "INFISICAL_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+
+      - name: Railway token from Infisical (lab-deploy/prod)
+        run: |
+          set -euo pipefail
+          TOKEN=$(uv run scripts/read_tooling_secret.py RAILWAY_TOKEN)
+          echo "::add-mask::$TOKEN"
+          echo "RAILWAY_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+
       - name: Resolve IDs and discover public URL
         id: url
         env:
-          RAILWAY_TOKEN: ${{ env.RAILWAY_TOKEN_EFFECTIVE }}
           PROJECT_NAME: ${{ steps.cfg.outputs.project_name }}
           SERVICE_NAME: ${{ steps.cfg.outputs.service_name }}
           ENV_NAME: ${{ steps.cfg.outputs.environment_name }}

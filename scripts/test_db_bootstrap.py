@@ -32,7 +32,8 @@ DECLARATION = REPO / "deploy" / "db" / "smart-writer-v2.yml"
 ENV_ROLES_SQL = REPO / "apps" / "smart-writer-v2" / "db" / "bootstrap" / "env_roles.sql"
 PLACEHOLDER = "REPLACE_WITH_GENERATED_PASSWORD"
 
-PROJECT = "2026-software-lab"
+DEPLOY_PROJECT, DEPLOY_ENV = "lab-deploy", "prod"
+DEV_PROJECT, STAGING_ENV = "lab-dev", "staging"
 REF = "oguydvttuzbbiovvnxoj"
 POOLER_HOST = "aws-0-us-east-1.pooler.supabase.com"
 TOKEN = "sbp_unique_access_token_7Qx9a1b2c3d4"
@@ -41,20 +42,20 @@ PW_STAGING = "fedcba9876543210" * 3
 BAD_PW = "Zz-not-hex-but-48-chars-long-0123456789abcdefgh"
 
 TOKEN_REF: VaultRef = {
-    "project": PROJECT,
-    "env": "production",
+    "project": DEPLOY_PROJECT,
+    "env": DEPLOY_ENV,
     "path": "/",
     "key": "SUPABASE_ACCESS_TOKEN",
 }
 PROD_PW_REF: VaultRef = {
-    "project": PROJECT,
-    "env": "production",
+    "project": DEPLOY_PROJECT,
+    "env": DEPLOY_ENV,
     "path": "/",
     "key": "SMART_WRITER_V2_DB_PASSWORD",
 }
 STAGING_PW_REF: VaultRef = {
-    "project": PROJECT,
-    "env": "production",
+    "project": DEV_PROJECT,
+    "env": STAGING_ENV,
     "path": "/",
     "key": "SMART_WRITER_V2_STAGING_DB_PASSWORD",
 }
