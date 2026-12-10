@@ -81,6 +81,18 @@ def validate_schema(
     elif vault.get("provider") != REQUIRED_PROVIDER:
         errors.append(f"vault.provider must be {REQUIRED_PROVIDER!r} (locked A20)")
 
+    if "tooling" in schema:
+        tooling = _as_mapping(schema["tooling"], "tooling")
+        if isinstance(tooling, str):
+            errors.append(tooling)
+        else:
+            for name, ref in sorted(tooling.items()):
+                if not isinstance(ref, dict) or not all(
+                    isinstance(ref.get(k), str) and ref[k].strip()
+                    for k in ("project", "env", "path", "key")
+                ):
+                    errors.append(f"tooling.{name} needs project, env, path and key")
+
     apps_block = _as_mapping(schema.get("applications"), "applications")
     if isinstance(apps_block, str):
         return [apps_block, *errors]

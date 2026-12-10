@@ -17,7 +17,7 @@ Checks:
 
 Modes:
   --dry-run  print planned checks from git only (no Railway)
-  (default)  live GraphQL verify (requires RAILWAY_WORKSPACE_TOKEN or RAILWAY_TOKEN)
+  (default)  live GraphQL verify (requires RAILWAY_TOKEN)
 
 Exit codes: 0 ok; 2 footprint missing; 1 other failures.
 """
@@ -149,7 +149,7 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Read-only verify: Railway project/service/env exist and required "
             "env names are present (YAML env.required ∪ schema required:true). "
-            "Auth: RAILWAY_WORKSPACE_TOKEN (preferred) or RAILWAY_TOKEN. "
+            "Auth: RAILWAY_TOKEN. "
             "Never prints secret values. Exit 2 = footprint missing (run A26)."
         )
     )
@@ -194,7 +194,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     token = select_railway_token(os.environ)
     if not token:
         _err(
-            "live verify requires RAILWAY_WORKSPACE_TOKEN (preferred) or RAILWAY_TOKEN "
+            "live verify requires RAILWAY_TOKEN "
             "(or pass --dry-run)"
         )
         return 1

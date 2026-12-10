@@ -79,6 +79,20 @@ def load_secret_entries(
     return out
 
 
+def load_tooling_ref(name: str, *, schema_path: Path = DEFAULT_SCHEMA_PATH) -> VaultRef:
+    """Return the vault ref of one ``tooling`` secret (used by workflows, never synced)."""
+    tooling = load_schema(schema_path).get("tooling")
+    if not isinstance(tooling, dict) or name not in tooling:
+        raise ValueError(f"tooling secret {name!r} not in secrets schema")
+    ref_raw = tooling[name]
+    keys = ("project", "env", "path", "key")
+    if not isinstance(ref_raw, dict) or not all(
+        isinstance(ref_raw.get(k), str) and ref_raw[k].strip() for k in keys
+    ):
+        raise ValueError(f"tooling.{name} needs project, env, path and key")
+    return {k: str(ref_raw[k]) for k in keys}  # type: ignore[return-value]
+
+
 def assert_names_in_schema(names: set[str], entries: list[SecretEntry]) -> None:
     """Fail closed if any name is not in the schema entry list."""
     allowed = {e.name for e in entries}

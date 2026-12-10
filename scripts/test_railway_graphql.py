@@ -16,17 +16,12 @@ if str(_SCRIPTS) not in sys.path:
 import railway_graphql as rgql  # noqa: E402
 
 
-def test_select_token_prefers_workspace() -> None:
-    assert (
-        rgql.select_railway_token(
-            {"RAILWAY_WORKSPACE_TOKEN": "ws", "RAILWAY_TOKEN": "other"}
-        )
-        == "ws"
-    )
+def test_select_token_reads_railway_token() -> None:
+    assert rgql.select_railway_token({"RAILWAY_TOKEN": " t "}) == "t"
 
 
-def test_select_token_falls_back() -> None:
-    assert rgql.select_railway_token({"RAILWAY_TOKEN": "t"}) == "t"
+def test_select_token_ignores_workspace_token() -> None:
+    assert rgql.select_railway_token({"RAILWAY_WORKSPACE_TOKEN": "ws"}) is None
 
 
 def test_select_token_missing() -> None:

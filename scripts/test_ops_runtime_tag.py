@@ -416,7 +416,7 @@ def test_ops_runtime_db_kind_runs_only_the_database_step() -> None:
     assert _step_runs(steps[_step_index(steps, "Parse and validate")], out)
     assert _step_runs(steps[_step_index(steps, "Infisical auth")], out)
     assert _step_runs(steps[_step_index(steps, "Database login (ensure)")], out)
-    assert not _step_runs(steps[_step_index(steps, "Select Railway token")], out)
+    assert not _step_runs(steps[_step_index(steps, "Railway token from Infisical")], out)
     assert not _step_runs(steps[_step_index(steps, "Provision")], out)
     assert not _step_runs(steps[_step_index(steps, "Sync (apply)")], out)
     assert not _step_runs(steps[_step_index(steps, "Verify bootstrap")], out)
@@ -426,7 +426,7 @@ def test_ops_runtime_sync_kind_skips_database_step() -> None:
     steps = _ops_steps()
     out = {"kind": "sync", "app_id": "smart-writer-v2", "environment": "production"}
     assert not _step_runs(steps[_step_index(steps, "Database login (ensure)")], out)
-    assert _step_runs(steps[_step_index(steps, "Select Railway token")], out)
+    assert _step_runs(steps[_step_index(steps, "Railway token from Infisical")], out)
     assert _step_runs(steps[_step_index(steps, "Sync (apply)")], out)
 
 

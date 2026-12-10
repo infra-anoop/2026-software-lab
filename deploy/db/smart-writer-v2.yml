@@ -7,8 +7,8 @@
 
 supabase_project_ref: oguydvttuzbbiovvnxoj   # project 2026-software-lab
 access_token_vault_ref:
-  project: 2026-software-lab
-  env: production
+  project: lab-deploy
+  env: prod
   path: /
   key: SUPABASE_ACCESS_TOKEN
 bootstrap_sql: apps/smart-writer-v2/db/bootstrap/env_roles.sql
@@ -20,15 +20,15 @@ environments:
     sql_env: prod
     login: swv2_prod
     password_vault_ref:
-      project: 2026-software-lab
-      env: production
+      project: lab-deploy
+      env: prod
       path: /
       key: SMART_WRITER_V2_DB_PASSWORD
   staging:
     sql_env: staging
     login: swv2_staging
     password_vault_ref:
-      project: 2026-software-lab
-      env: production
+      project: lab-dev
+      env: staging
       path: /
       key: SMART_WRITER_V2_STAGING_DB_PASSWORD

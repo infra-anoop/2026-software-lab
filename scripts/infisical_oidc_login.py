@@ -136,8 +136,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description=(
             "Exchange GitHub Actions OIDC JWT for Infisical access token. "
-            "Prints token to stdout only. Prefer vars.INFISICAL_MACHINE_IDENTITY_ID; "
-            "long-lived INFISICAL_TOKEN is non-preferred."
+            "Prints token to stdout only. The only Infisical login for workflows; "
+            "identity from vars.INFISICAL_MACHINE_IDENTITY_ID."
         )
     )
     p.add_argument(

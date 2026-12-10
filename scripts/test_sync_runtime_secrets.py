@@ -343,7 +343,7 @@ def test_vercel_target_not_implemented() -> None:
 
 
 def test_cli_apply_refuses_without_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("RAILWAY_WORKSPACE_TOKEN", raising=False)
+    monkeypatch.setenv("RAILWAY_WORKSPACE_TOKEN", "ws-not-read")
     monkeypatch.delenv("RAILWAY_TOKEN", raising=False)
     monkeypatch.delenv("INFISICAL_TOKEN", raising=False)
     code = cli.main(

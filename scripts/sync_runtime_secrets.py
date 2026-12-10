@@ -12,9 +12,8 @@ Exactly one of ``--dry-run`` | ``--apply``. Dry-run prints names only.
 Apply fetches Infisical and upserts Railway (never logs values).
 
 Auth for apply:
-  Railway: RAILWAY_WORKSPACE_TOKEN (preferred) or RAILWAY_TOKEN
-  Infisical: INFISICAL_TOKEN (short-lived OIDC from Actions preferred;
-  long-lived token is non-preferred — see sync-runtime-secrets.yml)
+  Railway: RAILWAY_TOKEN
+  Infisical: INFISICAL_TOKEN (short-lived, from the GitHub OIDC login step)
 
 Exit 2 = Railway footprint missing (run A26 provision first).
 """
@@ -107,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
 
     railway_token = _railway_token()
     if not railway_token:
-        _err("apply requires RAILWAY_WORKSPACE_TOKEN or RAILWAY_TOKEN")
+        _err("apply requires RAILWAY_TOKEN")
         return 1
 
     infisical_token = os.environ.get("INFISICAL_TOKEN", "").strip()

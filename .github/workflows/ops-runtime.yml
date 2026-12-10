@@ -44,44 +44,30 @@ jobs:
           --ref-name "${{ github.ref_name }}"
           --github-output
 
-      - name: Select Railway token (workspace preferred)
-        if: ${{ steps.tag.outputs.kind != 'db' }}
-        run: |
-          if [ -n "${{ secrets.RAILWAY_WORKSPACE_TOKEN }}" ]; then
-            echo "RAILWAY_TOKEN_EFFECTIVE=${{ secrets.RAILWAY_WORKSPACE_TOKEN }}" >> "$GITHUB_ENV"
-            echo "Using RAILWAY_WORKSPACE_TOKEN"
-          elif [ -n "${{ secrets.RAILWAY_TOKEN }}" ]; then
-            echo "RAILWAY_TOKEN_EFFECTIVE=${{ secrets.RAILWAY_TOKEN }}" >> "$GITHUB_ENV"
-            echo "Using RAILWAY_TOKEN"
-          else
-            echo "❌ No Railway token found. Set secrets.RAILWAY_WORKSPACE_TOKEN (preferred) or secrets.RAILWAY_TOKEN."
-            exit 1
-          fi
-
-      - name: Infisical auth (OIDC preferred)
-        # Read-only Infisical token for sync apply and the database login step.
+      - name: Infisical auth (OIDC)
+        # Read-only Infisical token for the Railway token, sync apply and the database login step.
         env:
           INFISICAL_MACHINE_IDENTITY_ID: ${{ vars.INFISICAL_MACHINE_IDENTITY_ID }}
         run: |
           set -euo pipefail
-          if [ -n "${INFISICAL_MACHINE_IDENTITY_ID:-}" ]; then
-            TOKEN=$(uv run scripts/infisical_oidc_login.py)
-            echo "::add-mask::$TOKEN"
-            echo "INFISICAL_TOKEN=$TOKEN" >> "$GITHUB_ENV"
-            echo "Using Infisical OIDC (machine identity)"
-          elif [ -n "${{ secrets.INFISICAL_TOKEN }}" ]; then
-            echo "⚠️ Non-preferred: using secrets.INFISICAL_TOKEN (prefer OIDC + vars.INFISICAL_MACHINE_IDENTITY_ID)"
-            echo "INFISICAL_TOKEN=${{ secrets.INFISICAL_TOKEN }}" >> "$GITHUB_ENV"
-          else
+          if [ -z "${INFISICAL_MACHINE_IDENTITY_ID:-}" ]; then
             echo "❌ configure Infisical machine identity id (vars.INFISICAL_MACHINE_IDENTITY_ID)"
-            echo "   or set non-preferred secrets.INFISICAL_TOKEN for local-style apply"
             exit 1
           fi
+          TOKEN=$(uv run scripts/infisical_oidc_login.py)
+          echo "::add-mask::$TOKEN"
+          echo "INFISICAL_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+
+      - name: Railway token from Infisical (lab-deploy/prod)
+        if: ${{ steps.tag.outputs.kind != 'db' }}
+        run: |
+          set -euo pipefail
+          TOKEN=$(uv run scripts/read_tooling_secret.py RAILWAY_TOKEN)
+          echo "::add-mask::$TOKEN"
+          echo "RAILWAY_TOKEN=$TOKEN" >> "$GITHUB_ENV"
 
       - name: Provision (apply) — bootstrap only
         if: ${{ steps.tag.outputs.kind == 'bootstrap' }}
-        env:
-          RAILWAY_TOKEN: ${{ env.RAILWAY_TOKEN_EFFECTIVE }}
         run: >
           uv run scripts/provision_runtime.py
           --app-id "${{ steps.tag.outputs.app_id }}"
@@ -100,7 +86,6 @@ jobs:
       - name: Sync (apply)
         if: ${{ steps.tag.outputs.kind != 'db' }}
         env:
-          RAILWAY_TOKEN: ${{ env.RAILWAY_TOKEN_EFFECTIVE }}
           INFISICAL_TOKEN: ${{ env.INFISICAL_TOKEN }}
         run: >
           uv run scripts/sync_runtime_secrets.py
@@ -111,8 +96,6 @@ jobs:
 
       - name: Verify bootstrap (live) — bootstrap only
         if: ${{ steps.tag.outputs.kind == 'bootstrap' }}
-        env:
-          RAILWAY_TOKEN: ${{ env.RAILWAY_TOKEN_EFFECTIVE }}
         run: >
           uv run scripts/verify_runtime_bootstrap.py
           --app-id "${{ steps.tag.outputs.app_id }}"

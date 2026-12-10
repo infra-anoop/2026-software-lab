@@ -100,7 +100,7 @@ def test_apply_without_token_refuses(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("RAILWAY_WORKSPACE_TOKEN", raising=False)
+    monkeypatch.setenv("RAILWAY_WORKSPACE_TOKEN", "ws-not-read")
     monkeypatch.delenv("RAILWAY_TOKEN", raising=False)
     code = pr.main(["--app-id", "research-auditor", "--apply"])
     assert code == 1
@@ -108,20 +108,12 @@ def test_apply_without_token_refuses(
     assert "token" in err
 
 
-def test_select_token_prefers_workspace() -> None:
-    assert (
-        pr.select_railway_token(
-            {
-                "RAILWAY_WORKSPACE_TOKEN": "ws",
-                "RAILWAY_TOKEN": "legacy",
-            }
-        )
-        == "ws"
-    )
+def test_select_token_reads_railway_token() -> None:
+    assert pr.select_railway_token({"RAILWAY_TOKEN": "tok"}) == "tok"
 
 
-def test_select_token_falls_back() -> None:
-    assert pr.select_railway_token({"RAILWAY_TOKEN": "legacy"}) == "legacy"
+def test_select_token_ignores_workspace_token() -> None:
+    assert pr.select_railway_token({"RAILWAY_WORKSPACE_TOKEN": "ws"}) is None
 
 
 def test_select_token_missing() -> None:

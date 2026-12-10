@@ -114,6 +114,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -132,6 +133,9 @@ jobs:
     name: Smoke ${{ matrix.app_id }}
     needs: [registry-matrices, deploy]
     if: success()
+    permissions:
+      contents: read
+      id-token: write
     strategy:
       fail-fast: false
       matrix:

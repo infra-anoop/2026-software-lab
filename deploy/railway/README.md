@@ -25,12 +25,14 @@ docker buildx imagetools inspect ghcr.io/<owner>/<oci.image_name>:v1.0.0
 
 That `sha256:…` is what Railway should show as the service image after a successful deploy.
 
-## GitHub secrets (required)
+## Credentials (required)
 
 | Secret | Where | Purpose |
 |---|---|---|
-| `RAILWAY_WORKSPACE_TOKEN` (preferred) or `RAILWAY_TOKEN` | GitHub Actions | GraphQL: resolve IDs, set image + start command, deploy, poll status |
+| `RAILWAY_TOKEN` | Infisical `lab-deploy` / `prod` / `/` (`tooling` in `deploy/secrets/schema.yaml`), read after the GitHub OIDC login | GraphQL: resolve IDs, set image + start command, deploy, poll status; provision, sync and verify |
 | `GITHUB_TOKEN` | Automatic in Actions | Read GHCR manifests (workflow `packages: read`). Also used by `ship-registry.yml` to **push**. |
+
+The only Infisical login is GitHub OIDC with the machine identity in `vars.INFISICAL_MACHINE_IDENTITY_ID`; there is no repo-secret fallback for Infisical or Railway.
 
 Railway must **pull** the private GHCR image at runtime. That credential is **not** `GITHUB_TOKEN` (job-scoped). Store a GitHub PAT (`read:packages`) in the Railway service **Registry Credentials**. Keep GHCR packages private — do not flip them public to skip this.
 
@@ -143,7 +145,7 @@ Optional staging/preview: add `deploy/railway/staging/<app_id>.yml` only after t
 
 ## Runtime env (names in git, values in Railway)
 
-Secrets are **not** stored in GitHub Actions or in this repo. GitHub deploy secrets are Railway tokens. Application secrets (`OPENAI_API_KEY`, optional Supabase/Logfire/Tavily) are pasted into each Railway **service Variables** UI.
+Secrets are **not** stored in GitHub Actions or in this repo. They live in Infisical `lab-deploy` / `prod` (`deploy/secrets/schema.yaml`); the ops tags sync application secrets (`OPENAI_API_KEY`, optional Supabase/Logfire/Tavily) into each Railway service's **Variables**.
 
 `deploy/railway/<environment>/<app_id>.yml` lists **names** only:
 
@@ -188,7 +190,7 @@ curl -sS "$RAILWAY_URL/jobs/JOB_ID" \
   -H "X-Audit-Secret: $AUDIT_SECRET"
 ```
 
-Application secrets live in Infisical Cloud (schema in `deploy/secrets/schema.yaml`); A23 syncs names into Railway env. GitHub Actions holds Railway tokens, not app keys. CI (`scripts/validate_deploy_env.py`) fails if a `deploy.enabled` app has an empty `env.required` or if YAML names are not in that app’s Settings catalog.
+Application secrets live in Infisical Cloud, project `lab-deploy`, environment `prod` (schema in `deploy/secrets/schema.yaml`); A23 syncs names into Railway env. The workflows read `RAILWAY_TOKEN` from the same place; GitHub Actions holds no secrets. CI (`scripts/validate_deploy_env.py`) fails if a `deploy.enabled` app has an empty `env.required` or if YAML names are not in that app’s Settings catalog.
 
 ## Smart Writer V2 UI — **superseded** (D5 re-lock 2026-09-21)
 

@@ -4,7 +4,7 @@
 # Break-glass: workflow_dispatch (UI). Never creates resources or upserts secrets.
 # Not on v* ship, ordinary branch push, or PR. Sync = A23; provision = A26.
 #
-# Auth: RAILWAY_WORKSPACE_TOKEN (preferred) or RAILWAY_TOKEN (live path only).
+# Auth (live path only): GitHub OIDC → Infisical; RAILWAY_TOKEN from lab-deploy/prod.
 
 name: Verify runtime bootstrap
 
@@ -29,6 +29,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   verify:
@@ -48,24 +49,30 @@ jobs:
           --environment "${{ inputs.environment }}"
           --dry-run
 
-      - name: Select Railway token (workspace preferred)
+      - name: Infisical auth (OIDC)
         if: ${{ inputs.dry_run != true }}
+        env:
+          INFISICAL_MACHINE_IDENTITY_ID: ${{ vars.INFISICAL_MACHINE_IDENTITY_ID }}
         run: |
-          if [ -n "${{ secrets.RAILWAY_WORKSPACE_TOKEN }}" ]; then
-            echo "RAILWAY_TOKEN_EFFECTIVE=${{ secrets.RAILWAY_WORKSPACE_TOKEN }}" >> "$GITHUB_ENV"
-            echo "Using RAILWAY_WORKSPACE_TOKEN"
-          elif [ -n "${{ secrets.RAILWAY_TOKEN }}" ]; then
-            echo "RAILWAY_TOKEN_EFFECTIVE=${{ secrets.RAILWAY_TOKEN }}" >> "$GITHUB_ENV"
-            echo "Using RAILWAY_TOKEN"
-          else
-            echo "❌ No Railway token found. Set secrets.RAILWAY_WORKSPACE_TOKEN (preferred) or secrets.RAILWAY_TOKEN."
+          set -euo pipefail
+          if [ -z "${INFISICAL_MACHINE_IDENTITY_ID:-}" ]; then
+            echo "❌ configure Infisical machine identity id (vars.INFISICAL_MACHINE_IDENTITY_ID)"
             exit 1
           fi
+          TOKEN=$(uv run scripts/infisical_oidc_login.py)
+          echo "::add-mask::$TOKEN"
+          echo "INFISICAL_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+
+      - name: Railway token from Infisical (lab-deploy/prod)
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          set -euo pipefail
+          TOKEN=$(uv run scripts/read_tooling_secret.py RAILWAY_TOKEN)
+          echo "::add-mask::$TOKEN"
+          echo "RAILWAY_TOKEN=$TOKEN" >> "$GITHUB_ENV"
 
       - name: Verify (live)
         if: ${{ inputs.dry_run != true }}
-        env:
-          RAILWAY_TOKEN: ${{ env.RAILWAY_TOKEN_EFFECTIVE }}
         run: >
           uv run scripts/verify_runtime_bootstrap.py
           --app-id "${{ inputs.app_id }}"
