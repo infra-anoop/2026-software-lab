@@ -1,5 +1,6 @@
 """Contract: workflow secrets come from Infisical through GitHub OIDC only (no repo-secret
-fallbacks), and every third-party action is pinned to a full commit SHA."""
+fallbacks), every third-party action is pinned to a full commit SHA, and no workflow runs
+the manual acceptance checks in factory/acceptance."""
 
 from __future__ import annotations
 
@@ -28,6 +29,8 @@ BANNED = (
 USES_LINE = re.compile(r"^\s*(?:-\s+)?uses:\s*['\"]?([^'\"\s#]+)['\"]?\s*(#.*)?$")
 PINNED = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
 VERSION_COMMENT = re.compile(r"^#\s*v\d+(\.\d+)*$")
+ACCEPTANCE = WORKFLOWS.parents[1] / "factory" / "acceptance"
+MANUAL_ONLY = ("factory/acceptance", "exp9")
 
 
 def _load(name: str) -> dict:
@@ -125,6 +128,19 @@ def test_callers_grant_id_token_to_deploy_and_smoke(caller: str, jobs: tuple[str
     data = _load(caller)
     for job in jobs:
         assert _grants_id_token(data["jobs"][job]), f"{caller} job {job}"
+
+
+@pytest.mark.parametrize("name", ALL_WORKFLOWS)
+def test_no_workflow_runs_the_manual_acceptance_checks(name: str) -> None:
+    text = (WORKFLOWS / name).read_text(encoding="utf-8").lower()
+    for marker in MANUAL_ONLY:
+        assert marker not in text, f"{name} references {marker}; factory/acceptance runs by hand only"
+
+
+def test_pytest_never_collects_the_manual_acceptance_checks() -> None:
+    files = [p.name for p in ACCEPTANCE.rglob("*.py")]
+    assert "exp9.py" in files
+    assert not [f for f in files if f.startswith("test_") or f.endswith("_test.py") or f == "conftest.py"]
 
 
 def test_verify_jobs_get_no_id_token() -> None:

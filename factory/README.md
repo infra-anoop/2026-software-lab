@@ -24,12 +24,20 @@ Where Implementation Conventions disagrees with the other four documents, the ot
 
 The factory is built in stage 0: interactively, by Anoop and one agent, through pull requests. The steps and gates are in the Build Plan, section "Order of work (stage 0)". Stage 0 never relies on the factory's own machinery.
 
+## Acceptance checks
+
+Checks Anoop runs by hand at setup, never in CI, are in [`acceptance/`](acceptance/README.md). The first is EXP9, for the factory's GitHub App.
+
 ## Repo rules
 
-The `main` ruleset is set in GitHub and recorded here:
+The `main` ruleset (`main-protection`) is set in GitHub and recorded here:
 
 - changes reach `main` only by pull request;
 - the required check is `Verify Source / verify`;
+- a pull request needs 1 approving review; stale approvals are dismissed on push, and the last push must be approved;
+- Repository admin may bypass for pull requests only;
 - force pushes are blocked.
+
+The tag ruleset `tags-admin-only` restricts creating, updating and deleting all tags; only Repository admin bypasses it.
 
 Update this section in the same pull request whenever the ruleset changes.
