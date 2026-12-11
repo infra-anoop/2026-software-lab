@@ -18,7 +18,7 @@ Checks that Anoop runs by hand at setup against the real services. **They never 
 | 8 | Control token opens a decision issue assigned to Anoop. Refused: the control token writing contents or opening a pull request, and the lab token opening an issue in the control repo |
 | 9 | Cleanup: closes the pull request, deletes the branch, closes the issue, and revokes every token |
 
-It never pushes to `main` and never merges. It prints a table of PASS, FAIL and SKIP rows, with HTTP statuses only, and exits non-zero on any FAIL.
+It never pushes to `main` and never merges. It prints a table of PASS, FAIL and SKIP rows, with HTTP statuses only, and exits non-zero on any FAIL. The one exception is a 422 on the tag push: there, check 6h also shows GitHub's error texts (the top-level `message` and each `errors[].message`, on one line, with token-like strings redacted), so the reason for the refusal is visible.
 
 **Secrets.** The script reads `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` from the environment, which `infisical run` fills from `factory-control/prod`. It never prints or saves them, the JWT or any token, and it writes no files. `infisical run` puts every secret at that path into the script's environment; the script reads only these two.
 

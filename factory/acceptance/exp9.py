@@ -10,7 +10,9 @@ Build Plan EXP9 and part 35. Run by hand at setup (README.md); never in CI.
 Reads GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY from the environment. Never prints or saves
 them, the JWT or any installation token, writes no files, and never puts a token in a git
 remote or a process argument (git objects are made through the REST API). Errors and
-results show the step and HTTP status only, never response bodies.
+results show the step and HTTP status only, never response or request bodies. One exception:
+on a 422 to the tag push (6h), it shows GitHub's error texts (the top-level "message" and
+each errors[].message), with token-like strings redacted.
 
 It creates a scratch branch, a "do not merge" pull request and a decision issue, and removes
 them at the end unless --keep is given. It never pushes to main and never merges.
@@ -21,6 +23,7 @@ from __future__ import annotations
 import argparse
 import base64
 import os
+import re
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -39,6 +42,8 @@ FORBIDDEN = ("checks", "statuses", "actions", "workflows", "administration")
 PROBE_TAG = "db/exp9-probe/staging"
 PROBE_TAG_PREFIX = "db/exp9-probe"
 RULE_VIOLATION = ("repository rule violation", "cannot create ref due to creations being restricted")
+TOKEN_LIKE = re.compile(r"\b(?:gh[opsur]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)")
+MAX_ERROR_TEXT = 300
 VERIFY_CHECK = "Verify Source / verify"
 
 
@@ -170,15 +175,30 @@ def _messages(data: Any) -> list[str]:
     return out
 
 
+def _error_text(data: Any) -> str:
+    """GitHub's error texts only (top-level message, errors[].message), on one line, token-like strings redacted."""
+    if not isinstance(data, dict):
+        return "GitHub: no JSON body"
+    texts = _messages(data)
+    parts = [f'message="{_clean(texts[0])}"'] + [f'errors[{i}]="{_clean(t)}"' for i, t in enumerate(texts[1:])]
+    return "GitHub: " + "; ".join(parts)
+
+
+def _clean(text: str) -> str:
+    text = TOKEN_LIKE.sub("[redacted]", " ".join(text.split()))
+    return text if len(text) <= MAX_ERROR_TEXT else text[: MAX_ERROR_TEXT - 3] + "..."
+
+
 def _rule_refusal(resp: httpx.Response) -> tuple[bool, str]:
-    """PASS only for a 422 whose message says a repository rule refused it. Never returns body text."""
+    """PASS only for a 422 whose message says a repository rule refused it. On a 422, shows GitHub's error texts."""
     if resp.status_code == 201:
         return False, "HTTP 201, tag created"
     if resp.status_code != 422:
         return False, f"{_http(resp)}, not a rule violation"
-    if any(m in text.lower() for text in _messages(_json(resp)) for m in RULE_VIOLATION):
-        return True, "422, repository rule violation"
-    return False, "422, not a rule violation"
+    data = _json(resp)
+    if any(m in text.lower() for text in _messages(data) for m in RULE_VIOLATION):
+        return True, f"422, repository rule violation; {_error_text(data)}"
+    return False, f"422, not a rule violation; {_error_text(data)}"
 
 
 def wait_for_checks(
