@@ -352,7 +352,7 @@ The design adds no new fixed costs beyond the agreed budget; growth comes only f
 | Temporal Cloud | Must stay under $10 (EXP7, M7); no provider cap, so the factory stops starting runs past its own threshold (decision 43) | Temporal pricing (Dec 2): pay as you go, no base fee, $50 per million actions, plus 10% for Developer support and storage charged separately; $150 of credits for the first 90 days |
 | Langfuse | $0 | Deferred (decision 28); Hobby tier is free if added |
 | AI tokens | About $100 | Anoop's figure; governed by accepted estimates (E2) |
-| **Total** | **About $150–180; ceiling $300 (C1)** | Fixed part about $50–70, plus Temporal's usage, which must stay under $10 |
+| **Total** | **About $150–180; ceiling $300 (C1)** | Fixed part about $54–74, plus Temporal's usage, which must stay under $10 |
 
 ## Open questions
 

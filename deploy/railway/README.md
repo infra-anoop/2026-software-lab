@@ -34,7 +34,7 @@ That `sha256:…` is what Railway should show as the service image after a succe
 
 The only Infisical login for workflows is GitHub OIDC with the machine identity in `vars.INFISICAL_MACHINE_IDENTITY_ID`; there is no repo-secret fallback for Infisical or Railway.
 
-**Registry credential.** The repo is public, so its GHCR images are public and Railway pulls them without a registry credential. A private app's registry credential would come from Infisical through the deploy workflow; never set one by hand in Railway. Open item (Factory Build Plan, Backlog): today's images are still private and Railway still holds a registry credential; the images are made public, a deploy is confirmed, then the credential is removed and its token revoked.
+**Registry credential.** The repo is public, so its GHCR images are public and Railway pulls them without a registry credential. A private app's registry credential would come from Infisical through the deploy workflow; never set one by hand in Railway. Open item (Factory Build Plan, Backlog): Railway still holds a stored registry credential; check each GHCR package's visibility and whether that credential is still valid, then make images public if needed, confirm a deploy, and remove the credential.
 
 GraphQL endpoint used by **deploy and smoke**: `https://backboard.railway.com/graphql/v2` (Railway's API gateway).
 
