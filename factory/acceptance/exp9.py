@@ -37,6 +37,8 @@ LAB_PERMISSIONS = {"metadata": "read", "contents": "write", "pull_requests": "wr
 CONTROL_PERMISSIONS = {"metadata": "read", "issues": "write"}
 FORBIDDEN = ("checks", "statuses", "actions", "workflows", "administration")
 PROBE_TAG = "db/exp9-probe/staging"
+PROBE_TAG_PREFIX = "db/exp9-probe"
+RULE_VIOLATION = ("repository rule violation", "cannot create ref due to creations being restricted")
 VERIFY_CHECK = "Verify Source / verify"
 
 
@@ -84,7 +86,6 @@ class Created:
     pr: int | None = None
     control_issue: int | None = None
     lab_issue: int | None = None
-    tag: bool = False
     lab_token: Token | None = None
     control_token: Token | None = None
     tokens: list[Token] = field(default_factory=list)
@@ -159,10 +160,25 @@ def mint(
     return resp, token
 
 
-def _rule_refusal(resp: httpx.Response) -> bool:
-    data = _json(resp)
-    message = str(data.get("message", "")) if isinstance(data, dict) else ""
-    return resp.status_code in (403, 422) and "rule" in message.lower()
+def _messages(data: Any) -> list[str]:
+    """The top-level "message" and each errors[] "message" (GitHub puts ruleset text in either)."""
+    if not isinstance(data, dict):
+        return []
+    out = [str(data.get("message", ""))]
+    for err in data.get("errors") or []:
+        out.append(str(err.get("message", "")) if isinstance(err, dict) else str(err))
+    return out
+
+
+def _rule_refusal(resp: httpx.Response) -> tuple[bool, str]:
+    """PASS only for a 422 whose message says a repository rule refused it. Never returns body text."""
+    if resp.status_code == 201:
+        return False, "HTTP 201, tag created"
+    if resp.status_code != 422:
+        return False, f"{_http(resp)}, not a rule violation"
+    if any(m in text.lower() for text in _messages(_json(resp)) for m in RULE_VIOLATION):
+        return True, "422, repository rule violation"
+    return False, "422, not a rule violation"
 
 
 def wait_for_checks(
@@ -386,9 +402,27 @@ def _lab_refusals(gh: GitHub, report: Report, created: Created, lab: str, stamp:
     resp = gh.call("GET", f"/repos/{lab}/hooks", auth=t)
     report.add("6g", "Refused: read webhooks", resp.status_code in (403, 404), _http(resp))
     resp = gh.call("POST", f"/repos/{lab}/git/refs", auth=t, json={"ref": f"refs/tags/{PROBE_TAG}", "sha": sha})
-    if resp.status_code == 201:
-        created.tag = True
-    report.add("6h", f"Refused by ruleset: push tag {PROBE_TAG}", _rule_refusal(resp), _http(resp))
+    report.add("6h", f"Refused by ruleset: push tag {PROBE_TAG}", *_rule_refusal(resp))
+    _no_probe_tags(gh, report, lab, t)
+
+
+def _no_probe_tags(gh: GitHub, report: Report, lab: str, t: str) -> None:
+    check = f"No {PROBE_TAG_PREFIX} tag exists after the attempt"
+    resp = gh.call("GET", f"/repos/{lab}/git/matching-refs/tags/{PROBE_TAG_PREFIX}", auth=t)
+    data = _json(resp)
+    if resp.status_code != 200 or not isinstance(data, list):
+        report.add("6j", check, False, f"matching-refs {_http(resp)}")
+        return
+    refs = [str(r.get("ref", "")) for r in data if isinstance(r, dict)]
+    probes = [r for r in refs if r == f"refs/tags/{PROBE_TAG_PREFIX}" or r.startswith(f"refs/tags/{PROBE_TAG_PREFIX}/")]
+    if not probes:
+        report.add("6j", check, True, "none found")
+        return
+    deleted = [
+        gh.call("DELETE", f"/repos/{lab}/git/{ref.removeprefix('refs/')}", auth=t).status_code == 204 for ref in probes
+    ]
+    report.add("6j", check, False, f"found {len(probes)}, deleted {sum(deleted)}"
+               + ("" if all(deleted) else "; delete the rest by hand as admin"))
 
 
 def _control(
@@ -428,8 +462,6 @@ def _revoke(gh: GitHub, tok: Token, created: Created) -> bool:
 def _cleanup(args: argparse.Namespace, gh: GitHub, report: Report, created: Created, lab: str, control: str) -> None:
     lab_tok, ctl_tok = created.lab_token, created.control_token
     steps: list[tuple[str, Callable[[], httpx.Response | None]]] = []
-    if created.tag and lab_tok:
-        steps.append(("tag", lambda: gh.call("DELETE", f"/repos/{lab}/git/refs/tags/{PROBE_TAG}", auth=lab_tok.value)))
     if created.lab_issue:
         report.add("9", f"Lab issue #{created.lab_issue} was created: close it by hand", False, "the App cannot close it")
     if not args.keep:

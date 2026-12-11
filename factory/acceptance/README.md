@@ -13,7 +13,7 @@ Checks that Anoop runs by hand at setup against the real services. **They never 
 | 3 | Narrowed tokens report exactly the requested permissions. Lab token: Contents and Pull requests write, Issues and Metadata read. Control token: Issues write, Metadata read |
 | 4 | Lab token pushes branch `exp9/<timestamp>` (one probe file) and opens a "do not merge" pull request authored by the App |
 | 5 | Unauthenticated (the lab repo is public): a `pull_request` run starts, none waits at `action_required`, and `Verify Source / verify` appears |
-| 6 | Refused: approving its own pull request, a commit status, a check run, a commit under `.github/workflows/`, an issue on the lab repo, reading Actions secrets or webhooks, pushing tag `db/exp9-probe/staging` (the `tags-admin-only` ruleset), and a token for a repo outside the installation |
+| 6 | Refused: approving its own pull request, a commit status, a check run, a commit under `.github/workflows/`, an issue on the lab repo, reading Actions secrets or webhooks, pushing tag `db/exp9-probe/staging` (passes only on a 422 whose message says a repository rule refused it; afterwards `git/matching-refs` must show no `db/exp9-probe` tag), and a token for a repo outside the installation |
 | 7 | `main` ruleset, read only: at least 1 required approving review, stale approvals dismissed, last-push approval required. The bypass list is not readable by the App: confirm in the GitHub UI that the App is not on it |
 | 8 | Control token opens a decision issue assigned to Anoop. Refused: the control token writing contents or opening a pull request, and the lab token opening an issue in the control repo |
 | 9 | Cleanup: closes the pull request, deletes the branch, closes the issue, and revokes every token |
@@ -39,4 +39,4 @@ infisical run --projectId 43a6c122-2fe8-4218-8bf6-7031c4cb4360 --env prod --path
 - `--lab-repo` defaults to `infra-anoop/2026-software-lab`, and `--owner` to `infra-anoop`.
 - It takes about a minute, plus up to `--checks-timeout` seconds (default 600) waiting for CI to start.
 - `--keep` leaves the branch, pull request and issue open for inspection. Tokens are revoked either way. Remove the leftovers by hand afterwards.
-- If a refusal check fails because GitHub allowed the action, the script deletes the tag if it was created. A lab issue it opened must be closed by hand.
+- If a `db/exp9-probe` tag exists after the tag attempt, the script fails 6j and tries to delete it at once (the ruleset may refuse; then delete it by hand as admin). A lab issue it opened must be closed by hand.
