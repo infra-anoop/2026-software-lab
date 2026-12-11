@@ -113,6 +113,7 @@ def test_connection_env_matches_the_project() -> None:
     deploy_db = (ROOT / "deploy" / "db" / "smart-writer-v2.yml").read_text(encoding="utf-8")
     assert f"supabase_project_ref: {values['SUPABASE_PROJECT_REF']}" in deploy_db
     assert values["FACTORY_PGUSER"] == f"factory.{values['SUPABASE_PROJECT_REF']}"
+    assert values["FACTORY_PGHOST"] == "aws-0-us-west-2.pooler.supabase.com"
     assert values["FACTORY_PGPORT"] == "5432" and values["FACTORY_PGSSLMODE"] == "require"
     assert values["FACTORY_INFISICAL_PROJECT_ID"] == PROJECT_ID
     assert "needs the project ID, not its slug" in text
@@ -317,13 +318,15 @@ def test_create_fresh(harness: Harness) -> None:
 
 
 @needs_pg
-def test_create_fills_in_an_empty_pooler_host(tmp_path: Path, clean_factory: None) -> None:
+@pytest.mark.parametrize("script", ["create.sh", "rotate.sh"])
+def test_scripts_need_the_pooler_host(tmp_path: Path, clean_factory: None, script: str) -> None:
     h = Harness(tmp_path, "")
     try:
-        r = h.run("create.sh", token=TOKEN)
-        assert r.returncode == 0, r.stderr
-        assert f"FACTORY_PGHOST={h.pg_host}\n" in h.config.read_text()
-        assert "commit it" in r.stdout
+        before = h.config.read_text()
+        r = h.run(script, token=TOKEN)
+        assert r.returncode != 0 and "FACTORY_PGHOST is empty" in r.stderr
+        assert h.argv_log() == "" and h.api.calls == []
+        assert h.config.read_text() == before
     finally:
         h.api.close()
 
@@ -336,6 +339,7 @@ def test_create_stops_on_pooler_host_mismatch(tmp_path: Path, clean_factory: Non
         assert r.returncode != 0 and "pooler host" in r.stderr
         assert h.api.queries == []
         assert KEY not in h.stored()
+        assert "FACTORY_PGHOST=other.pooler.example\n" in h.config.read_text()
     finally:
         h.api.close()
 
@@ -411,14 +415,3 @@ def test_rotate_stops_when_the_stored_password_does_not_log_in(harness: Harness)
     assert r.returncode != 0 and "nothing changed" in r.stderr
     assert harness.stored()[KEY] == "7" * 48
     assert _can_login(actual)
-
-
-@needs_pg
-def test_rotate_needs_the_pooler_host(tmp_path: Path, clean_factory: None) -> None:
-    h = Harness(tmp_path, "")
-    try:
-        r = h.run("rotate.sh")
-        assert r.returncode != 0 and "FACTORY_PGHOST is empty" in r.stderr
-        assert h.argv_log() == ""
-    finally:
-        h.api.close()

@@ -69,13 +69,7 @@ host="$(printf '%s' "${resp%$'\n'*}" | jq -r '
     [(if type == "array" then .[] else . end)
      | select(.database_type == "PRIMARY") | .db_host | strings | select(length > 0)][0] // empty')"
 [[ "$host" =~ ^[a-z0-9.-]+$ ]] || fdb_fail "pooler host" "no PRIMARY pooler host in the response"
-if [ -z "$FACTORY_PGHOST" ]; then
-    sed -i "s|^FACTORY_PGHOST=.*\$|FACTORY_PGHOST=$host|" "$FDB_CONFIG"
-    FACTORY_PGHOST="$host"
-    fdb_say "recorded FACTORY_PGHOST=$host in $FDB_CONFIG: commit it (rotate.sh needs it)"
-elif [ "$FACTORY_PGHOST" != "$host" ]; then
-    fdb_fail "pooler host" "Supabase reports $host but $FDB_CONFIG has $FACTORY_PGHOST"
-fi
+[ "$FACTORY_PGHOST" = "$host" ] || fdb_fail "pooler host" "Supabase reports $host but $FDB_CONFIG has $FACTORY_PGHOST"
 
 resp="$(printf "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '%s') AS present;" "$FDB_ROLE" \
     | api_query)" || fdb_fail "role check" "request failed"

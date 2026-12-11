@@ -14,7 +14,6 @@ FDB_SCRIPT=rotate
 [ "$#" = 0 ] || { echo "usage: $0" >&2; exit 2; }
 
 fdb_load_config
-[ -n "$FACTORY_PGHOST" ] || fdb_fail config "FACTORY_PGHOST is empty in $FDB_CONFIG (create.sh records it)"
 fdb_need_tools psql openssl python3 infisical
 trap 'unset OLD NEW NEW_VERIFIER OLD_VERIFIER STORED' EXIT
 

@@ -19,12 +19,11 @@ Both scripts run on your machine or in a Codespace, inside `nix develop` (which 
 2. On supabase.com, go to Account, then Access Tokens, and create a token for this run. Give it the shortest expiry offered and, if scoping is offered, only project `2026-software-lab` with database write and pooler config read.
 3. `factory/db/bootstrap/create.sh`, and paste the token at the hidden prompt.
 4. Revoke the token as soon as the script ends, whether it passed or failed (it reminds you).
-5. If the script recorded `FACTORY_PGHOST` in `connection.env`, commit that change in a pull request. `rotate.sh` needs it.
 
 What `create.sh` does:
 1. Writes `FACTORY_DB_PASSWORD_ROTATED_AT` (a timestamp, not secret) in Infisical. This proves the login can write before anything changes.
 2. Stops if `FACTORY_DB_PASSWORD` already exists; use `rotate.sh` instead.
-3. Looks up the session pooler host and checks it against `connection.env`, filling it in if empty.
+3. Looks up the session pooler host and stops if it differs from `connection.env`.
 4. Stops if the `factory` login already exists without a stored password; see Recover below.
 5. Sends `factory_role.sql` and `ALTER ROLE factory PASSWORD '<verifier>'` as one transaction.
 6. Stores the password, reads it back, logs in as `factory.<project ref>` through the pooler, and runs `verify.sql`.
@@ -53,4 +52,4 @@ The stored password is lost or no longer logs in: `create.sh --recover` with a f
 
 ## Tests
 
-`scripts/test_factory_bootstrap.py` runs in the "DB bootstrap tests" workflow against an ephemeral Postgres whose admin login mirrors Supabase's `postgres`. A stub replaces the `infisical` CLI and a local fake replaces the Management API. It covers the verifier, `factory_role.sql` and `verify.sql`, `create.sh` (fresh, host fill-in, host mismatch, refusals, `--recover`) and `rotate.sh` (rotation, rollback when storing fails, a stored password that no longer works).
+`scripts/test_factory_bootstrap.py` runs in the "DB bootstrap tests" workflow against an ephemeral Postgres whose admin login mirrors Supabase's `postgres`. A stub replaces the `infisical` CLI and a local fake replaces the Management API. It covers the verifier, `factory_role.sql` and `verify.sql`, `create.sh` (fresh, host mismatch, missing host, refusals, `--recover`) and `rotate.sh` (rotation, rollback when storing fails, a stored password that no longer works).
