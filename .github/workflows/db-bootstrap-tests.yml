@@ -4,6 +4,7 @@
 # whose admin login mirrors Supabase's `postgres`: NOSUPERUSER CREATEROLE, CREATE on
 # the database, and CREATE on schema public with grant option (Supabase's `postgres`
 # owns its database and so can grant on public). No Supabase or Infisical account is used.
+# Also covers the factory login scripts (factory/db/bootstrap) with a stub infisical CLI.
 
 name: DB bootstrap tests
 
@@ -18,6 +19,8 @@ on:
       - 'scripts/secrets_sync/**'
       - 'deploy/db/**'
       - 'apps/smart-writer-v2/db/bootstrap/**'
+      - 'factory/db/**'
+      - 'scripts/test_factory_bootstrap.py'
       - '.github/workflows/ops-runtime.yml'
       - '.github/workflows/db-bootstrap-tests.yml'
 
@@ -74,6 +77,11 @@ jobs:
           scripts/test_db_bootstrap_pg.py
           scripts/test_ops_runtime_tag.py
           scripts/test_sync_runtime_secrets.py
+          scripts/test_factory_bootstrap.py
+
+      - name: Shellcheck (factory database login scripts)
+        working-directory: factory/db/bootstrap
+        run: shellcheck -x create.sh rotate.sh lib.sh
 
       - name: Ruff (files this packet owns)
         run: >
@@ -81,3 +89,5 @@ jobs:
           scripts/db_bootstrap.py
           scripts/test_db_bootstrap.py
           scripts/test_db_bootstrap_pg.py
+          scripts/test_factory_bootstrap.py
+          factory/db/bootstrap/scram_verifier.py
