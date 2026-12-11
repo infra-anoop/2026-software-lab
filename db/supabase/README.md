@@ -44,6 +44,8 @@ Both are **optional**. If unset:
 
 All lab apps use the Supabase project **`2026-software-lab`**. smart-writer (V1) and research-auditor share `public.runs` / `public.turns` (mixed `agent` / `topic` values) plus `public.research_audits`, via the shared vault keys `SUPABASE_URL` / `SUPABASE_SECRET_KEY`. New durable apps (Smart Writer V2 first) get their **own schemas, login and bucket** in the same project — see `apps/smart-writer-v2/db/` — and never use `public`.
 
+The factory has its own login and schema `factory` in the same project; see `factory/db/bootstrap/`.
+
 For V1 / RA: accept the shared trace store. Do **not** rename tables in Python without a deliberate product change. An `app` discriminator column is out of scope for P6 (would require updating both `SupabaseRepo` classes and tests).
 
 ## Table notes

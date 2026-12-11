@@ -103,6 +103,9 @@
           gh
           gcc
           pkg-config
+          postgresql_16 # psql for factory/db/bootstrap
+          curl
+          jq
         ]) ++ [ pkgsUnstable.infisical ];
 
         # Resolve apps/<id> from flake root; `app.path` must match registry (validated in YAML).
