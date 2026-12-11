@@ -24,6 +24,10 @@ Where Implementation Conventions disagrees with the other four documents, the ot
 
 The factory is built in stage 0: interactively, by Anoop and one agent, through pull requests. The steps and gates are in the Build Plan, section "Order of work (stage 0)". Stage 0 never relies on the factory's own machinery.
 
+## Database login
+
+The factory's own Supabase login and schema, and the scripts that create and rotate them, are in [`db/bootstrap/`](db/bootstrap/README.md).
+
 ## Acceptance checks
 
 Checks Anoop runs by hand at setup, never in CI, are in [`acceptance/`](acceptance/README.md). The first is EXP9, for the factory's GitHub App.
@@ -41,3 +45,20 @@ The `main` ruleset (`main-protection`) is set in GitHub and recorded here:
 The tag ruleset `tags-admin-only` restricts creating, updating and deleting all tags; only Repository admin bypasses it.
 
 Update this section in the same pull request whenever the ruleset changes.
+
+## Expiry dates
+
+The design says keys last one year; the actual dates are kept here. Renew before each date and update this table in the same pull request.
+
+| Credential | Expires |
+| --- | --- |
+| Temporal API keys: `control-worker`, `control-metrics`, the project VMs' worker key | Dec 7, 2027 |
+| Supabase access token (`SUPABASE_ACCESS_TOKEN` in `lab-deploy/prod`, used by the `db/` ops tag) | Dec 8, 2027 |
+
+## Budget exceptions
+
+Going over the $300 ceiling needs an explicit decision with an end date, recorded here (Build Plan, "Provider budget").
+
+| Exception | Worst case a month | Ends |
+| --- | --- | --- |
+| Cursor Ultra ($200) instead of Cursor Pro ($20); Cursor on-demand stays $0 | $361 ($181 − $20 + $200) | Jan 5, 2027 |
