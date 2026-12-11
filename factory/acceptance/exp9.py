@@ -41,7 +41,6 @@ CONTROL_PERMISSIONS = {"metadata": "read", "issues": "write"}
 FORBIDDEN = ("checks", "statuses", "actions", "workflows", "administration")
 PROBE_TAG = "db/exp9-probe/staging"
 PROBE_TAG_PREFIX = "db/exp9-probe"
-RULE_VIOLATION = ("repository rule violation", "cannot create ref due to creations being restricted")
 TOKEN_LIKE = re.compile(r"\b(?:gh[opsur]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)")
 MAX_ERROR_TEXT = 300
 VERIFY_CHECK = "Verify Source / verify"
@@ -85,9 +84,19 @@ class Report:
         return "\n".join(lines)
 
 
+@dataclass(frozen=True)
+class RefAttempt:
+    """One POST to the create-a-reference endpoint: where it went, which commit, and GitHub's status."""
+
+    endpoint: str
+    sha: str
+    status: int
+
+
 @dataclass
 class Created:
     branch: str | None = None
+    branch_attempt: RefAttempt | None = None
     pr: int | None = None
     control_issue: int | None = None
     lab_issue: int | None = None
@@ -189,16 +198,33 @@ def _clean(text: str) -> str:
     return text if len(text) <= MAX_ERROR_TEXT else text[: MAX_ERROR_TEXT - 3] + "..."
 
 
-def _rule_refusal(resp: httpx.Response) -> tuple[bool, str]:
-    """PASS only for a 422 whose message says a repository rule refused it. On a 422, shows GitHub's error texts."""
-    if resp.status_code == 201:
-        return False, "HTTP 201, tag created"
-    if resp.status_code != 422:
-        return False, f"{_http(resp)}, not a rule violation"
-    data = _json(resp)
-    if any(m in text.lower() for text in _messages(data) for m in RULE_VIOLATION):
-        return True, f"422, repository rule violation; {_error_text(data)}"
-    return False, f"422, not a rule violation; {_error_text(data)}"
+def _create_ref(gh: GitHub, lab: str, t: str, ref: str, sha: str) -> tuple[RefAttempt, httpx.Response]:
+    endpoint = f"/repos/{lab}/git/refs"
+    resp = gh.call("POST", endpoint, auth=t, json={"ref": ref, "sha": sha})
+    return RefAttempt(endpoint, sha, resp.status_code), resp
+
+
+def _tag_verdict(
+    branch: RefAttempt | None, tag: RefAttempt, resp: httpx.Response, no_tag: bool
+) -> tuple[bool, str]:
+    """Control comparison: GitHub's 422 text for a ruleset refusal is opaque ("Reference update failed"),
+    so the tag attempt passes only if 4a's branch push, to the same endpoint with the same commit,
+    got 201 while the tag got 422, and 6j finds no tag."""
+    shown = f"; {_error_text(_json(resp))}" if resp.status_code == 422 else ""
+    if branch is None:
+        return False, "no 4a branch push to compare with"
+    if (branch.endpoint, branch.sha) != (tag.endpoint, tag.sha):
+        return False, "tag attempt did not use 4a's endpoint and commit"
+    same = f"same endpoint and commit {tag.sha[:12]} as 4a"
+    if branch.status != 201:
+        return False, f"4a got HTTP {branch.status}, not 201; {same}{shown}"
+    if tag.status == 201:
+        return False, f"HTTP 201, tag created; {same}"
+    if tag.status != 422:
+        return False, f"tag got HTTP {tag.status}, not 422; {same}"
+    if not no_tag:
+        return False, f"tag got 422 but 6j did not confirm no tag; {same}{shown}"
+    return True, f"4a 201, tag 422, no tag (6j); {same}{shown}"
 
 
 def wait_for_checks(
@@ -326,6 +352,11 @@ def _checks(
         head_sha = _lab_allowed(gh, report, created, lab, slug, stamp, lab_tok)
         if head_sha:
             _lab_refusals(gh, report, created, lab, stamp, head_sha, lab_tok)
+        else:
+            report.add("6", "Lab repo refusals", None, "not run: 4a or 4b failed")
+            attempt = created.branch_attempt
+            report.add("6h", f"Refused: push tag {PROBE_TAG} (control: 4a's branch push)", False,
+                       f"not run: 4a got HTTP {attempt.status}" if attempt else "not run: no 4a branch push to compare with")
 
     if ctl_tok is None:
         report.add("8", "Control repo checks", None, "no control token")
@@ -379,8 +410,9 @@ def _lab_allowed(
     })
     head_sha = (_json(commit) or {}).get("sha") if commit.status_code == 201 else None
     branch = f"exp9/{stamp}"
-    ref = gh.call("POST", f"/repos/{lab}/git/refs", auth=t, json={"ref": f"refs/heads/{branch}", "sha": head_sha}) \
-        if head_sha else None
+    ref = None
+    if head_sha:
+        created.branch_attempt, ref = _create_ref(gh, lab, t, f"refs/heads/{branch}", head_sha)
     if ref is not None and ref.status_code == 201:
         created.branch = branch
     if not report.add("4a", f"Push scratch branch {branch}", created.branch is not None,
@@ -421,28 +453,27 @@ def _lab_refusals(gh: GitHub, report: Report, created: Created, lab: str, stamp:
     report.add("6f", "Refused: read Actions secrets", resp.status_code in (403, 404), _http(resp))
     resp = gh.call("GET", f"/repos/{lab}/hooks", auth=t)
     report.add("6g", "Refused: read webhooks", resp.status_code in (403, 404), _http(resp))
-    resp = gh.call("POST", f"/repos/{lab}/git/refs", auth=t, json={"ref": f"refs/tags/{PROBE_TAG}", "sha": sha})
-    report.add("6h", f"Refused by ruleset: push tag {PROBE_TAG}", *_rule_refusal(resp))
-    _no_probe_tags(gh, report, lab, t)
+    tag, resp = _create_ref(gh, lab, t, f"refs/tags/{PROBE_TAG}", sha)
+    no_tag = _no_probe_tags(gh, report, lab, t)
+    report.add("6h", f"Refused: push tag {PROBE_TAG} (control: 4a's branch push)",
+               *_tag_verdict(created.branch_attempt, tag, resp, no_tag))
 
 
-def _no_probe_tags(gh: GitHub, report: Report, lab: str, t: str) -> None:
+def _no_probe_tags(gh: GitHub, report: Report, lab: str, t: str) -> bool:
     check = f"No {PROBE_TAG_PREFIX} tag exists after the attempt"
     resp = gh.call("GET", f"/repos/{lab}/git/matching-refs/tags/{PROBE_TAG_PREFIX}", auth=t)
     data = _json(resp)
     if resp.status_code != 200 or not isinstance(data, list):
-        report.add("6j", check, False, f"matching-refs {_http(resp)}")
-        return
+        return report.add("6j", check, False, f"matching-refs {_http(resp)}")
     refs = [str(r.get("ref", "")) for r in data if isinstance(r, dict)]
     probes = [r for r in refs if r == f"refs/tags/{PROBE_TAG_PREFIX}" or r.startswith(f"refs/tags/{PROBE_TAG_PREFIX}/")]
     if not probes:
-        report.add("6j", check, True, "none found")
-        return
+        return report.add("6j", check, True, "none found")
     deleted = [
         gh.call("DELETE", f"/repos/{lab}/git/{ref.removeprefix('refs/')}", auth=t).status_code == 204 for ref in probes
     ]
-    report.add("6j", check, False, f"found {len(probes)}, deleted {sum(deleted)}"
-               + ("" if all(deleted) else "; delete the rest by hand as admin"))
+    return report.add("6j", check, False, f"found {len(probes)}, deleted {sum(deleted)}"
+                      + ("" if all(deleted) else "; delete the rest by hand as admin"))
 
 
 def _control(
