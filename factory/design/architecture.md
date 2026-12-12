@@ -93,7 +93,8 @@ One small control VM plus one VM per active project, all drawing on one 2 vCPU p
 
 - Data-access credentials (database logins) are per app and per stage. research-auditor and smart-writer v1 share the Supabase secret key until they have per-stage logins (Build Plan backlog); research-auditor's staging stage is declared but not provisioned, and stays unprovisioned until then.
 - Provider API keys may be shared between apps, under a budget cap (Build Plan part 5).
-- Platform tokens (Railway, Supabase management, the GitHub App's key, Temporal keys) are readable only by the deploy identity or the control VM. Within `lab-dev`, project VMs and GitHub Actions share access.
+- Platform tokens (Railway, Supabase management, the GitHub App's key, the control VM's Temporal keys) are readable only by the deploy identity or the control VM.
+- The project VMs' Temporal worker key is a `lab-dev` secret, inside the project VMs' shared trust domain: within `lab-dev`, project VMs and GitHub Actions share access.
 
 **Three projects, one per set of readers.**
 
@@ -111,11 +112,11 @@ One small control VM plus one VM per active project, all drawing on one 2 vCPU p
 | control-vm | Universal Auth | The control VM |
 | project-vms | Universal Auth | One identity for all project VMs, with one client secret per VM, each revocable on its own; the golden-VM bootstrap installs a VM's own secret |
 
-**Project VMs share access.** Project VMs are one trust domain (decision 19): the project-vms identity can read all of `lab-dev`, so folders are not an access boundary. GitHub installation tokens last an hour, so long-lived exposure is limited to the project VMs' Temporal worker key and the staging database password. Revisit with real users, or with a project whose data must be kept separate.
+**Project VMs share access.** Project VMs are one trust domain (decision 19): the project-vms identity can read all of `lab-dev`, so folders are not an access boundary. GitHub installation tokens last an hour, so long-lived exposure in `lab-dev` is limited to the project VMs' Temporal worker key and the staging database password. Each VM's Infisical client secret can keep obtaining fresh one-hour access tokens until it is revoked. Revisit with real users, or with a project whose data must be kept separate.
 
 **Names.** Projects are named by slug. The Infisical CLI needs the project ID, so `factory/db/bootstrap/connection.env` holds `factory-control`'s ID; that is the exception.
 
-**Workflows.** GitHub OIDC is the only Infisical login for workflows, and no GitHub Actions secrets exist. Workflows read `RAILWAY_TOKEN` (a Railway workspace token) from `lab-deploy/prod` after the OIDC login. Every third-party action in every workflow is pinned to a full commit SHA, enforced by a test. A sync writes Railway variables but does not restart services, so a redeploy is needed after a sync. The lab repo is public, so its container images are public and Railway pulls them without a registry credential; a private app's registry credential would come from Infisical through the deploy workflow.
+**Workflows.** GitHub OIDC is the only Infisical login for workflows, and no GitHub Actions secrets exist. Workflows read `RAILWAY_TOKEN` (a Railway workspace token) from `lab-deploy/prod` after the OIDC login. Every third-party action in every workflow is pinned to a full commit SHA, enforced by a test. A sync writes Railway variables but does not restart services, so a redeploy is needed after a sync. The target is that every app image is a public GHCR package, so Railway pulls it without a registry credential; GHCR package visibility is set separately from the repo's, so this holds once each package is checked (Build Plan, Backlog). A private app's registry credential would come from Infisical through the deploy workflow.
 
 ## One engine at two levels
 
@@ -141,7 +142,7 @@ Spike runs its steps at the parent level and has no Task child, because it merge
 | Where state lives | Temporal's service, on neither VM | Supabase, the shared system database |
 | Routing a step to one VM | Documented task-queue routing, one queue per project VM | Queues listened to per process (`listen_queues`); partitioned queues |
 | Waiting for Anoop | Signals plus durable waits | `recv` and events |
-| What a project VM can reach | Only its own step results: it reports outcomes; it cannot rewrite the run's history | The system database: any process that executes workflows connects to it, so project VMs would hold credentials to orchestration state, against decision 19 |
+| What a project VM can reach | It reports step outcomes and cannot rewrite a run's history. Task queues route work but do not restrict the shared worker key, which can act on any run in the namespace (decision 30) | The system database: any process that executes workflows connects to it, so project VMs would hold credentials to orchestration state, against decision 19 |
 | Dashboard | Included | Conductor, paid ($99 a month and up) |
 | Cost at our scale | Pay as you go, no base fee, $50 per million actions; $150 of credits for 90 days | $0 (in Supabase) |
 | Release pace | Mature | 1.0 in May 2025, 2.0 Sep 2025, 3.0 Sep 2026; 3.7.0 on Nov 24, 2026 |
@@ -352,7 +353,7 @@ The design adds no new fixed costs beyond the agreed budget; growth comes only f
 | Temporal Cloud | Must stay under $10 (EXP7, M7); no provider cap, so the factory stops starting runs past its own threshold (decision 43) | Temporal pricing (Dec 2): pay as you go, no base fee, $50 per million actions, plus 10% for Developer support and storage charged separately; $150 of credits for the first 90 days |
 | Langfuse | $0 | Deferred (decision 28); Hobby tier is free if added |
 | AI tokens | About $100 | Anoop's figure; governed by accepted estimates (E2) |
-| **Total** | **About $150–180; ceiling $300 (C1)** | Fixed part about $54–74, plus Temporal's usage, which must stay under $10 |
+| **Total** | **About $150–180; ceiling $300 (C1)** | Fixed baseline $54, plus $0–20 of metered Codespaces and Temporal's usage, which must stay under $10 |
 
 ## Open questions
 

@@ -1,6 +1,6 @@
 # Software Factory
 
-The factory runs Anoop's lab projects, 2 to 4 at once, within about $200 a month. Code owns the control flow. Agents do the steps inside it. Anoop (the owner) is the only person who approves, merges and promotes.
+The factory runs Anoop's lab projects, 2 to 4 at once, with a target of about $200 a month. Code owns the control flow. Agents do the steps inside it. Anoop (the owner) is the only person who approves, merges and promotes.
 
 All factory code and configuration live in this folder. The factory touches the rest of the repo only at the points named in the Build Plan, section "Folder structure".
 
@@ -48,7 +48,7 @@ Update this section in the same pull request whenever the ruleset changes.
 
 ## Expiry dates
 
-The design says keys last one year; the actual dates are kept here. Renew before each date and update this table in the same pull request.
+The Temporal API keys (`control-worker`, `control-metrics` and the project VMs' worker key) last one year; their actual expiry dates, and the Supabase access token's, are kept here. Renew before each date and update this table in the same pull request.
 
 | Credential | Expires |
 | --- | --- |
@@ -59,6 +59,6 @@ The design says keys last one year; the actual dates are kept here. Renew before
 
 Going over the $300 ceiling needs an explicit decision with an end date, recorded here (Build Plan, "Provider budget").
 
-| Exception | Worst case a month | Ends |
+| Exception | Sum of limits and allowances a month | Ends |
 | --- | --- | --- |
-| Cursor Ultra ($200) instead of Cursor Pro ($20); Cursor on-demand stays $0 | $361 ($181 − $20 + $200) | Jan 5, 2027 |
+| Cursor Ultra ($200) instead of Cursor Pro ($20); Cursor on-demand stays $0 | $361 ($181 − $20 + $200); not a maximum (Build Plan, "Provider budget") | Jan 5, 2027 |

@@ -38,7 +38,7 @@ These three groups prevent the runaway spend of the aborted iteration. All are M
 
 | ID | Requirement | Priority |
 | --- | --- | --- |
-| C1 | Total monthly spend is about $200: about $54–74 fixed (hosting, GitHub, subscriptions; verified November 28, 2026) and about $100 variable for tokens, leaving some headroom; estimates govern the variable part. Upper limit about $300 a month, reached only when output and learning justify it. Itemised in Architecture v1.0 | Must |
+| C1 | Total monthly spend is about $200: a fixed baseline of about $54 (hosting, GitHub, subscriptions), $0–20 of metered Codespaces, and about $100 variable for tokens, leaving some headroom; estimates govern the variable part. Upper limit about $300 a month, reached only when output and learning justify it. Itemised in Architecture v1.0 | Must |
 | C2 | Hard spending limits at every AI and compute provider that offers one, and a stop enforced by the factory itself for any provider that offers none (Temporal Cloud; Build Plan decision 43), split so that together with fixed costs they total no more than the upper limit in C1 (about $300), unless an explicit, recorded decision with an end date allows more; no automatic top-ups, and factory credentials can neither raise a limit nor resize compute | Must |
 | C3 | Each task has a hard ceiling of 5× its estimated cost or time, whichever it reaches first: a silent backstop, not a checkpoint | Must |
 | C4 | Cost recorded per task, run, project and month | Must |
