@@ -13,7 +13,7 @@ Railway deploy and post-deploy smoke read **per-app** YAML files keyed by applic
 3. Ask GHCR for that tag's **content digest** (`docker buildx imagetools inspect`)
 4. Pin digest + start command on Railway via GraphQL, then `serviceInstanceDeploy` and wait until that deployment is terminal — fail-closed if the live schema cannot accept the pin (probe details live only in `deploy.yml`)
 
-`workflow_dispatch` on `deploy.yml` is **human break-glass** (same GraphQL pin as the tag pipelines). Agents must not use it from a Codespace.
+`workflow_dispatch` on `deploy.yml` is **human break-glass** (same GraphQL pin as the tag pipelines), for Anoop only; agents do not use it.
 
 ### Tag → digest (local)
 
@@ -32,9 +32,9 @@ That `sha256:…` is what Railway should show as the service image after a succe
 | `RAILWAY_TOKEN` | Infisical `lab-deploy` / `prod` / `/` (`tooling` in `deploy/secrets/schema.yaml`), read after the GitHub OIDC login | GraphQL: resolve IDs, set image + start command, deploy, poll status; provision, sync and verify |
 | `GITHUB_TOKEN` | Automatic in Actions | Read GHCR manifests (workflow `packages: read`). Also used by `ship-registry.yml` to **push**. |
 
-The only Infisical login is GitHub OIDC with the machine identity in `vars.INFISICAL_MACHINE_IDENTITY_ID`; there is no repo-secret fallback for Infisical or Railway.
+The only Infisical login for workflows is GitHub OIDC with the machine identity in `vars.INFISICAL_MACHINE_IDENTITY_ID`; there is no repo-secret fallback for Infisical or Railway.
 
-Railway must **pull** the private GHCR image at runtime. That credential is **not** `GITHUB_TOKEN` (job-scoped). Store a GitHub PAT (`read:packages`) in the Railway service **Registry Credentials**. Keep GHCR packages private — do not flip them public to skip this.
+**Registry credential.** Target: every app image is a public GHCR package, so Railway pulls it without a registry credential. GHCR package visibility is set per package, separately from the repo's visibility, so the target holds only once each package is checked. A private app's registry credential would come from Infisical through the deploy workflow; never set one by hand in Railway. Open item (Factory Build Plan, Backlog): Railway still holds a stored registry credential; check each GHCR package's visibility and whether that credential is still valid, then make images public if needed, confirm a deploy, and remove the credential.
 
 GraphQL endpoint used by **deploy and smoke**: `https://backboard.railway.com/graphql/v2` (Railway's API gateway).
 
@@ -54,7 +54,7 @@ deploy/railway/
 │   └── smart-writer-v2.yml      # FastAPI + served UI (D5 one-service; Nix / registry)
 # smart-writer-v2-ui.yml — removed (D5); do not recreate (see README § superseded)
 ├── staging/
-│   └── research-auditor.yml   # manual / preview only (see below)
+│   └── research-auditor.yml   # declared, not provisioned (see below)
 └── README.md
 ```
 
@@ -62,27 +62,32 @@ deploy/railway/
 - **CI** (`.github/workflows/deploy.yml`, `smoke-test.yml`): `environment` is the folder name (`production` or `staging`).
 - **Registry:** `deploy.railway.service_name` in `apps/registry.yaml` must match the Railway service name; `image.repository` must match how images are pushed from `ship-registry.yml` (typically `ghcr.io/<owner>/<oci.image_name>`).
 
-## Staging / preview (asymmetric today)
+## Staging / preview
 
-**Staging is supported only for `research-auditor`.** There is no `deploy/railway/staging/smart-writer.yml` or `smart-writer-v2.yml`, and no Railway staging target wired for those apps yet.
+**No app has a provisioned staging service.** `research-auditor` staging is declared (`deploy/railway/staging/research-auditor.yml` and its staging rows in `deploy/secrets/schema.yaml`) but not provisioned, and stays unprovisioned until research-auditor has per-stage database logins: its staging rows read the production secrets. There is no `deploy/railway/staging/smart-writer.yml` or `smart-writer-v2.yml`.
 
 | App | Production | Staging |
 |---|---|---|
-| `research-auditor` | ✅ | ✅ (`research-auditor-staging`) |
+| `research-auditor` | ✅ | declared, not provisioned |
 | `smart-writer` | ✅ | ❌ not configured |
 | `smart-writer-v2` | ✅ YAML in git; one-service UI+API (**D5**); bootstrap packet for footprint | ❌ not configured |
 | `smart-writer-v2-ui` | ❌ **superseded** (do not ship) | ❌ |
 
 A `ship/<app_id>/staging` tag (or UI dispatch) with `app_id=smart-writer` or `smart-writer-v2` will fail at config lookup (`Missing config: deploy/railway/staging/<app_id>.yml`). Use `environment=production` until a preview Railway service exists.
 
-**One-app ship (agents):** do not `git tag v*` to publish one app — a `v*` tag ships every `publish_container` app. Push a `ship/<app_id>/<environment>` tag instead:
+**One-app ship:** do not `git tag v*` to publish one app — a `v*` tag ships every `publish_container` app. Use a `ship/<app_id>/<environment>` tag instead. Tag pushes are admin-only (`tags-admin-only` ruleset): an agent may prepare the command and dry-run it; Anoop pushes the tag.
 
 ```bash
+# Agent or Anoop: check what would be tagged
+nix develop -c uv run scripts/ops_runtime_tag.py ship \
+  --app-id smart-writer-v2 --environment production --dry-run
+
+# Anoop only: push the tag
 nix develop -c uv run scripts/ops_runtime_tag.py ship \
   --app-id smart-writer-v2 --environment production --push
 ```
 
-That runs verify → GHCR push → Railway digest pin → smoke for **that app only** (`ship-one.yml`). Re-ship with `--force`. Playbook: `notes/codespace-a23-dispatch.md`.
+That runs verify → GHCR push → Railway digest pin → smoke for **that app only** (`ship-one.yml`).
 
 Automated tag releases (`v*`) deploy **production only** for all apps with `deploy.enabled`. Future *preview* deployment is tracked separately (see comment block in `.github/workflows/ci-cd-pipeline.yml` and `notes/todo.md`).
 
@@ -105,7 +110,7 @@ Pushes images for every app with `ship.publish_container`, then deploys every ap
 
 ## Ops tags (secrets sync / bootstrap — not code deploy)
 
-Conscious Infisical→Railway ops use **annotated tags**, not `v*` or `ship/…`. Preferred agent path from a Codespace (ordinary git push; no PAT / no `actions:write`):
+Conscious Infisical→Railway ops use **annotated tags**, not `v*` or `ship/…`. Tag pushes are admin-only (`tags-admin-only` ruleset): an agent may prepare a command and run it with `--dry-run`; Anoop runs it with `--push`.
 
 | Intent | Tag | Workflow |
 |--------|-----|----------|
@@ -115,9 +120,11 @@ Conscious Infisical→Railway ops use **annotated tags**, not `v*` or `ship/…`
 | Lab-wide code ship / image pin | `v*` | `ci-cd-pipeline.yml` — **never** runs A23 sync |
 
 ```bash
+# Agent or Anoop: dry run
 nix develop -c uv run scripts/ops_runtime_tag.py ship \
   --app-id smart-writer-v2 --environment production --dry-run
 
+# Anoop only: push the tag
 nix develop -c uv run scripts/ops_runtime_tag.py ship \
   --app-id smart-writer-v2 --environment production --push
 
@@ -132,7 +139,7 @@ Break-glass: Actions UI `workflow_dispatch` on the leaf workflows. Playbook: `no
 
 ## Break-glass deploy (human UI)
 
-From a machine with `actions:write` (not this Codespace), Actions UI “Run workflow” on `deploy.yml` / `smoke-test.yml` is equivalent GraphQL: digest pin → start command → deploy → wait. Agents: use `ops_runtime_tag.py ship` instead.
+Anoop, from the Actions UI (“Run workflow”): `deploy.yml` pins the digest, applies the start command, deploys and waits; `smoke-test.yml` only probes the deployed service (`/health`) and changes nothing. Agents do not deploy; they prepare a ship command and dry-run it for Anoop (above).
 
 ## Adding a new app
 
@@ -145,12 +152,12 @@ Optional staging/preview: add `deploy/railway/staging/<app_id>.yml` only after t
 
 ## Runtime env (names in git, values in Railway)
 
-Secrets are **not** stored in GitHub Actions or in this repo. They live in Infisical `lab-deploy` / `prod` (`deploy/secrets/schema.yaml`); the ops tags sync application secrets (`OPENAI_API_KEY`, optional Supabase/Logfire/Tavily) into each Railway service's **Variables**.
+Secrets are **not** stored in GitHub Actions or in this repo. They live in Infisical `lab-deploy` / `prod` (`deploy/secrets/schema.yaml`); the ops tags sync application secrets (`OPENAI_API_KEY`, optional Supabase/Logfire/Tavily) into each Railway service's **Variables**. Infisical is the only place a person puts a secret: Railway's copies are written by the sync, never by hand. A sync does not restart the service, so a redeploy is needed to apply it; the Factory Build Plan backlog adds that step after sync.
 
 `deploy/railway/<environment>/<app_id>.yml` lists **names** only:
 
 - `env.required` — must be set for `GET /ready` to return 200. Today: `OPENAI_API_KEY`.
-- `env.optional` — operator-facing knobs operators often set in Railway (observability, persistence, model id, audit HTTP secret). Code defaults apply if unset. This list is a subset of each app’s Settings catalog; the full name list is `apps/<id>/.env.example`.
+- `env.optional` — optional knobs (observability, persistence, model id, audit HTTP secret). Secret ones come only from Infisical through the sync; non-secret ones are plain Railway config. Code defaults apply if unset. This list is a subset of each app’s Settings catalog; the full name list is `apps/<id>/.env.example`.
 
 `PORT` is injected by Railway; do not put it on the checklist.
 
@@ -170,14 +177,14 @@ This is **not** a user login. Anyone with the shared secret can enqueue jobs and
 | | Research Auditor | Smart Writer (V1) | Smart Writer V2 |
 |---|---|---|---|
 | Header | `X-Audit-Secret` | `X-Audit-Secret` | `X-Audit-Secret` |
-| Env (Railway Variables / Infisical, never git) | `RESEARCH_AUDITOR_AUDIT_SECRET` | `SMART_WRITER_AUDIT_SECRET` | `SMART_WRITER_V2_AUDIT_SECRET` |
+| Env (Infisical, synced to Railway Variables; never git) | `RESEARCH_AUDITOR_AUDIT_SECRET` | `SMART_WRITER_AUDIT_SECRET` | `SMART_WRITER_V2_AUDIT_SECRET` |
 | Unset / blank | POST `/audit` and GET `/jobs` → **503** | same | mutating `/v1/*` and jobs → **503** |
 | Wrong / missing header | **401** | **401** | **401** |
 | Browser | HTML + `sessionStorage` | HTML + `sessionStorage` | Same-origin Next UI + `sessionStorage` (**D5** V1-style; BFF path superseded) |
 
 `GET /`, `/health`, `/ready`, `/docs` stay unauthenticated. CLI is **not** the public cost control (Research Auditor CLI hardcodes 8; Smart Writer `--max-iterations` is flag-driven).
 
-Set the secret via Infisical (preferred: `sync/<app>/<env>` ops tag / `ops-runtime.yml`; break-glass: A23 `sync-runtime-secrets.yml`) or the Railway service Variables UI. Listing the name under `env.optional` does not inject a value.
+Set the secret in Infisical, then sync it (`sync/<app>/<env>` ops tag / `ops-runtime.yml`; break-glass: A23 `sync-runtime-secrets.yml`) and redeploy so the service picks it up. Never set it in the Railway Variables UI. Listing the name under `env.optional` does not inject a value.
 
 ```bash
 # Enqueue (202 + job_id). Poll GET /jobs/{id} with the same header.
