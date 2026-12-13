@@ -452,6 +452,9 @@
         devShells.default = pkgs.mkShell {
           buildInputs = runtimeDeps ++ devOnlyTools;
 
+          # The pinned Copilot CLI must be the one that runs, not a self-downloaded update (decision 9).
+          COPILOT_AUTO_UPDATE = "false";
+
           shellHook = ''
             export UV_PYTHON="''${UV_PYTHON:-$(command -v python)}"
 

@@ -95,7 +95,7 @@ for tool in uv infisical; do
     else fail "dev shell gives $tool to factory-agent"; fi
 done
 
-copilot_pin="$(as_user factory-agent nix eval --raw "$FACTORY_DIR#packages.x86_64-linux.copilot-cli.version" 2>/dev/null || true)"
+copilot_pin="$("$NIX_BIN/nix" eval --raw "$FACTORY_DIR#packages.x86_64-linux.copilot-cli.version" 2>/dev/null || true)"
 copilot_found="$(devshell_run factory-agent copilot --version 2>/dev/null \
     | grep -E '^GitHub Copilot CLI ' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)"
 if [[ -n "$copilot_pin" && "$copilot_found" == "$copilot_pin" ]]; then
@@ -103,6 +103,10 @@ if [[ -n "$copilot_pin" && "$copilot_found" == "$copilot_pin" ]]; then
 else
     fail "copilot ${copilot_pin:-?} for factory-agent (flake.nix)" "found '${copilot_found:-none}'"
 fi
+
+auto_update="$(devshell_run factory-agent env 2>/dev/null | grep '^COPILOT_AUTO_UPDATE=' | tail -n 1 || true)"
+if [[ "$auto_update" == "COPILOT_AUTO_UPDATE=false" ]]; then pass "COPILOT_AUTO_UPDATE=false in dev shell for factory-agent"
+else fail "COPILOT_AUTO_UPDATE=false in dev shell for factory-agent" "found '${auto_update:-unset}'"; fi
 
 # Spec Kit
 spec_pin="$(read_pin "$vm_dir/spec-kit.version")"
