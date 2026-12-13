@@ -95,7 +95,7 @@ One small control VM plus one VM per active project, all drawing on one 2 vCPU p
 - Provider API keys may be shared between apps, under a budget cap (Build Plan part 5).
 - Platform tokens (Railway, Supabase management, the GitHub App's key, the control VM's Temporal keys) are readable only by the deploy identity or the control VM.
 - The project VMs' Temporal worker key is a `lab-dev` secret, inside the project VMs' shared trust domain: within `lab-dev`, project VMs and GitHub Actions share access.
-- Copilot CLI's token, `COPILOT_GITHUB_TOKEN` in `lab-dev/dev`, is a fine-grained token with only the Copilot Requests permission; the step worker reads it and hands it to each agent unit through the agent launcher in `vm/` (decision 9).
+- Copilot CLI's token, `COPILOT_GITHUB_TOKEN` in `lab-dev/dev`, is a fine-grained token with only the Copilot Requests permission; the agent launcher in `vm/`, running as the step worker's system user, reads it and hands it to each agent unit (decision 9).
 
 **Three projects, one per set of readers.**
 
