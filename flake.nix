@@ -58,6 +58,9 @@
   #   nix build .#container
   #   nix build .#container-smart-writer
   #
+  # Vendor tools not in nixpkgs (or lagging there) come from our own pinned
+  # recipes via mkVendorBinary (x86_64-linux only today), e.g. packages.copilot-cli.
+  #
   # ═══════════════════════════════════════════════════════════════════════════
 
   description = "2026 Multi-Agent Lab - Complete Build Pipeline";
@@ -106,7 +109,59 @@
           postgresql_16 # psql for factory/db/bootstrap
           curl
           jq
-        ]) ++ [ pkgsUnstable.infisical ];
+        ]) ++ [ pkgsUnstable.infisical ]
+          ++ lib.attrValues vendorBinaries;
+
+        # ─────────────────────────────────────────────────────────────────────
+        # VENDOR BINARIES (our own small recipes, pinned by version + hash)
+        # ─────────────────────────────────────────────────────────────────────
+        # When to use: a fast-moving vendor tool that nixpkgs lags, shipped by
+        # the vendor as one self-contained executable inside an archive. The
+        # executable is copied byte for byte: no strip, no patchelf, no fixup
+        # (large single-file executables break if rewritten). It still links
+        # against the host's glibc/libstdc++, so it suits Ubuntu/Debian hosts
+        # (Codespaces, project VMs), not NixOS.
+        #
+        # How to upgrade: change `version` and `hash` together. For npm
+        # packages read both from the registry:
+        #   npm view <package>@<version> dist.tarball dist.integrity
+        #   (or https://registry.npmjs.org/<scope>%2f<name>/<version>)
+        # dist.integrity is an SRI sha512 string that fetchurl takes as `hash`.
+        # Then `nix develop --command <binName> --version` to confirm.
+        mkVendorBinary = { pname, version, url, hash, binPath, binName }:
+          pkgs.stdenvNoCC.mkDerivation {
+            inherit pname version;
+            src = pkgs.fetchurl { inherit url hash; };
+            sourceRoot = ".";
+            dontConfigure = true;
+            dontBuild = true;
+            dontStrip = true;
+            dontPatchELF = true;
+            dontFixup = true;
+            installPhase = ''
+              runHook preInstall
+              install -Dm755 ${lib.escapeShellArg binPath} "$out/bin/${binName}"
+              runHook postInstall
+            '';
+            meta = {
+              mainProgram = binName;
+              platforms = [ system ];
+              sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
+            };
+          };
+
+        # Per system; systems without an entry simply do not get the tool.
+        vendorBinaries = lib.optionalAttrs (system == "x86_64-linux") {
+          # GitHub Copilot CLI: npm platform package; tarball holds package/copilot.
+          copilot-cli = mkVendorBinary rec {
+            pname = "copilot-cli";
+            version = "1.0.125";
+            url = "https://registry.npmjs.org/@github/copilot-linux-x64/-/copilot-linux-x64-${version}.tgz";
+            hash = "sha512-B1u13b9/zi1Q04lkZQv0liBHrbMeO4shFJEy59qQwrXRyZ2xcqM+oVgPcw0OLvb/TomtPBy/oCiDwkmaYM+GUQ==";
+            binPath = "package/copilot";
+            binName = "copilot";
+          };
+        };
 
         # Resolve apps/<id> from flake root; `app.path` must match registry (validated in YAML).
         appSrc = app: ./. + "/${app.path}";
@@ -397,6 +452,9 @@
         devShells.default = pkgs.mkShell {
           buildInputs = runtimeDeps ++ devOnlyTools;
 
+          # The pinned Copilot CLI must be the one that runs, not a self-downloaded update (decision 9).
+          COPILOT_AUTO_UPDATE = "false";
+
           shellHook = ''
             export UV_PYTHON="''${UV_PYTHON:-$(command -v python)}"
 
@@ -424,6 +482,7 @@
         packages =
           cliPackages
           // containerNamedPkgs
+          // vendorBinaries
           // {
             default = cliPackages.${firstApp.id};
             container = containerPkgs.${firstShip.id};
