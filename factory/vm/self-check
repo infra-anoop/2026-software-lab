@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Check a provisioned project VM: one PASS or FAIL line per check; exits non-zero if any fails.
+# Usage: sudo <clone>/factory/vm/self-check   (provision also runs it at the end)
+set -euo pipefail
+
+vm_dir="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+# shellcheck source=lib.sh
+source "$vm_dir/lib.sh"
+require_root
+
+failures=0
+pass() { echo "PASS $1"; }
+fail() { echo "FAIL $1${2:+: $2}"; failures=$((failures + 1)); }
+
+# Nix
+pinned="$(read_pin "$vm_dir/nix.version")"
+found="$(nix_version)"
+if [[ "$found" == "$pinned" ]]; then pass "nix $pinned (nix.version)"
+else fail "nix $pinned (nix.version)" "found '${found:-none}'"; fi
+
+if systemctl is-active --quiet nix-daemon.socket; then pass "nix-daemon.socket active"
+else fail "nix-daemon.socket active"; fi
+
+features="$(as_user factory-agent nix config show experimental-features 2>&1 || true)"
+if [[ " $features " == *" nix-command "* && " $features " == *" flakes "* ]]; then
+    pass "nix-command and flakes enabled (as factory-agent)"
+else
+    fail "nix-command and flakes enabled (as factory-agent)" "got '$features'"
+fi
+
+# Users
+for user in "${FACTORY_USERS[@]}"; do
+    home="/home/$user"
+    if [[ "$(user_home "$user")" == "$home" ]]; then pass "$user exists with home $home"
+    else fail "$user exists with home $home"; fi
+
+    mode="$(stat -c '%U %a' "$home" 2>/dev/null || echo missing)"
+    if [[ "$mode" == "$user 700" ]]; then pass "$user home owned by $user, mode 0700"
+    else fail "$user home owned by $user, mode 0700" "found '$mode'"; fi
+
+    if [[ "$(getent shadow "$user" | cut -d: -f2)" =~ ^[!*]+$ ]]; then pass "$user has no password"
+    else fail "$user has no password"; fi
+
+    rights="$(sudo -n -l -U "$user" 2>&1 || true)"
+    if [[ "$rights" == *"is not allowed to run sudo"* && " $(id -nG "$user" 2>/dev/null) " != *" sudo "* ]]; then
+        pass "$user has no sudo"
+    else
+        fail "$user has no sudo"
+    fi
+done
+
+for pair in "factory-agent factory-worker" "factory-worker factory-agent"; do
+    read -r reader owner <<< "$pair"
+    other="/home/$owner"
+    if ! as_user "$reader" test -r . 2>/dev/null; then
+        fail "$reader cannot read $other" "$reader cannot run commands in its own home"
+    elif as_user "$reader" test -r "$other" -o -x "$other" 2>/dev/null; then
+        fail "$reader cannot read $other"
+    else
+        pass "$reader cannot read $other"
+    fi
+done
+
+# /opt/factory
+repo="$(cd "$vm_dir/../.." && pwd)"
+expected="$(git -c safe.directory="$repo" -C "$repo" rev-parse HEAD 2>/dev/null || echo unknown)"
+recorded="$(cat "$FACTORY_DIR/.provisioned-commit" 2>/dev/null || echo none)"
+head="$(git -C "$FACTORY_DIR" rev-parse HEAD 2>/dev/null || echo none)"
+dirty="$(git -C "$FACTORY_DIR" status --porcelain 2>&1 || echo "status failed")"
+if [[ "$head" == "$recorded" && "$recorded" == "$expected" && -z "$dirty" ]]; then
+    pass "$FACTORY_DIR clean at recorded commit ${expected:0:12}"
+else
+    fail "$FACTORY_DIR clean at recorded commit ${expected:0:12}" \
+        "HEAD ${head:0:12}, recorded ${recorded:0:12}${dirty:+, has local changes}"
+fi
+
+origin="$(git -C "$FACTORY_DIR" remote get-url origin 2>/dev/null || echo none)"
+if [[ "$origin" == "$FACTORY_URL" ]]; then pass "$FACTORY_DIR origin is $FACTORY_URL (no credentials)"
+else fail "$FACTORY_DIR origin is $FACTORY_URL (no credentials)" "found '$origin'"; fi
+
+for user in "${FACTORY_USERS[@]}"; do
+    writable="$(as_user "$user" find "$FACTORY_DIR" -writable -print -quit 2>&1 || echo "find failed")"
+    if [[ -d "$FACTORY_DIR" && -z "$writable" ]]; then pass "$FACTORY_DIR not writable by $user"
+    else fail "$FACTORY_DIR not writable by $user" "'${writable:-missing}'"; fi
+done
+
+# Dev shell
+target="$(readlink -f "$DEVSHELL_PROFILE" 2>/dev/null || true)"
+if [[ "$target" == /nix/store/* && -e "$target" ]]; then pass "dev shell GC root $DEVSHELL_PROFILE"
+else fail "dev shell GC root $DEVSHELL_PROFILE"; fi
+
+for tool in uv infisical; do
+    out="$(devshell_run factory-agent "$tool" --version 2>&1 | grep -E "^$tool (version )?[0-9]" | tail -n 1 || true)"
+    if [[ -n "$out" ]]; then pass "dev shell gives $tool to factory-agent ($out)"
+    else fail "dev shell gives $tool to factory-agent"; fi
+done
+
+# Spec Kit
+spec_pin="$(read_pin "$vm_dir/spec-kit.version")"
+spec_found="$(specify_version factory-agent)"
+if [[ "$spec_found" == "${spec_pin#v}" ]]; then pass "specify ${spec_pin#v} for factory-agent (spec-kit.version)"
+else fail "specify ${spec_pin#v} for factory-agent (spec-kit.version)" "found '${spec_found:-none}'"; fi
+
+[[ $failures == 0 ]]
