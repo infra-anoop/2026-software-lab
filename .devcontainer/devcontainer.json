@@ -48,13 +48,14 @@
     },
 
     // ───────────────────────────────────────────────────────────────────────
-    // SETUP: Warm Nix env; reclaim Nix/Docker disk on each start (Codespace SKU).
-    // Bare `nix develop` hangs postCreate — use --command true.
+    // SETUP: Warm Nix env and install pinned Spec Kit; reclaim Nix/Docker disk on each start (Codespace SKU).
+    // Bare `nix develop` hangs postCreate — always pass --command; running the
+    // Spec Kit installer inside the dev shell also warms it (uv comes from the shell).
     // postStart must NOT use `uv run`: uv lives in `nix develop`, not default PATH,
     // so lifecycle would exit 127 and never reclaim disk (see creation.log).
     // disk_hygiene.py is a zero-dep script; system Python 3.12 is enough.
     // --best-effort: reclaim what we can; do not fail Codespace start if DinD/Nix hiccups.
-    "postCreateCommand": "nix develop --command true",
+    "postCreateCommand": "nix develop --command bash factory/vm/install-spec-kit.sh",
     "postStartCommand": "python3 scripts/disk_hygiene.py --apply --best-effort",
 
     "remoteUser": "vscode"

@@ -15,7 +15,7 @@ Anoop's software lab. It holds his personal projects, the infrastructure they sh
 | `.cursor/` | Cursor rules (`rules/`) and the Spec Kit `speckit-*` skills (`skills/`) |
 | `.devcontainer/` | Codespaces dev container definition |
 | `.github/` | GitHub Actions workflows: CI (`Verify Source`), ship, deploy, smoke, ops runtime, database bootstrap tests |
-| `.specify/` | GitHub Spec Kit 1.0.6 as installed: templates, scripts, workflow, constitution template |
+| `.specify/` | GitHub Spec Kit 1.5.0 as installed (pinned in `factory/vm/spec-kit.version`): templates, scripts, workflow, constitution template |
 | `apps/` | The applications (`research-auditor`, `smart-writer`, `smart-writer-v2`) and their registry (`registry.yaml`, `registry.json`) |
 | `bus/` | Work orders, decisions and corrections from earlier iterations |
 | `db/` | Supabase SQL and the lab's Supabase conventions (`db/supabase/README.md`) |
