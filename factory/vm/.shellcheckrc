@@ -1,0 +1,3 @@
+# Sourced files (lib.sh) live next to the scripts.
+external-sources=true
+source-path=SCRIPTDIR

@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Provision a project VM (decision 45). Idempotent; holds and reads no secrets.
+# Usage: sudo <clone>/factory/vm/provision
+# Runs provision.d/NN-*.sh in order, then self-check. Detail goes to $LOG; the terminal
+# gets one line per step and a summary line.
+set -euo pipefail
+umask 022
+
+vm_dir="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+# shellcheck source=lib.sh
+source "$vm_dir/lib.sh"
+require_root
+
+LOG=/var/log/factory-provision.log
+repo="$(cd "$vm_dir/../.." && pwd)"
+
+command -v git >/dev/null || die "git is not installed"
+commit="$(git -c safe.directory="$repo" -C "$repo" rev-parse HEAD)" || die "$repo is not a git checkout"
+short="${commit:0:12}"
+
+exec 9> /run/factory-provision.lock
+flock -n 9 || die "another provision is running"
+
+if [[ -n "$(git -c safe.directory="$repo" -C "$repo" status --porcelain)" ]]; then
+    echo "provision: warning: uncommitted changes in $repo are not provisioned (using $short)"
+fi
+
+changes="$(mktemp)"
+sc_out="$(mktemp)"
+trap 'rm -f "$changes" "$sc_out"' EXIT
+export FACTORY_SRC="$repo" FACTORY_COMMIT="$commit" PROVISION_CHANGES="$changes"
+
+printf '\n==== %s provision %s from %s\n' "$(date -Is)" "$commit" "$repo" >> "$LOG"
+
+steps=("$vm_dir"/provision.d/[0-9][0-9]-*.sh)
+n=0
+for step in "${steps[@]}"; do
+    name="$(basename "$step" .sh)"
+    n=$((n + 1))
+    before="$(wc -l < "$changes")"
+    printf '\n== %s %s\n' "$(date -Is)" "$name" >> "$LOG"
+    log_start="$(wc -l < "$LOG")"
+    if ! STEP_NAME="$name" bash "$step" 3>&1 >> "$LOG" 2>&1; then
+        echo "$name: FAILED; last lines of its output (full log: $LOG):"
+        tail -n "+$((log_start + 1))" "$LOG" | tail -n 15 | sed 's/^/  /'
+        echo "provision $short: failed at $name (step $n of ${#steps[@]}), self-check not run"
+        exit 1
+    fi
+    if [[ "$(wc -l < "$changes")" == "$before" ]]; then
+        echo "$name: ok"
+    fi
+done
+
+printf '\n== %s self-check\n' "$(date -Is)" >> "$LOG"
+if "$vm_dir/self-check" > "$sc_out" 2>&1; then
+    result=PASS
+else
+    result=FAIL
+fi
+cat "$sc_out" >> "$LOG"
+if [[ $result == FAIL ]]; then
+    grep '^FAIL' "$sc_out" || tail -n 15 "$sc_out" | sed 's/^/  /'
+fi
+
+if [[ -s "$changes" ]]; then state=changed; else state="no changes"; fi
+echo "provision $short: ${#steps[@]} steps, $state, self-check $result"
+[[ $result == PASS ]]
