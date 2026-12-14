@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# Give a provisioned project VM its identity (decision 45). Idempotent; run as root after provision.
+# Usage: sudo <clone>/factory/vm/bootstrap --project <slug> --client-id <id> --infisical-project-id <id>
+#        sudo <clone>/factory/vm/bootstrap [--replace-secret]
+# The three options are required on the first run and kept in /etc/factory/project.env after that.
+# The VM's own client secret for the project-vms identity is read from standard input (a hidden
+# prompt on a terminal, otherwise one line), only when none is stored yet or with --replace-secret.
+# Starts no service and fetches no Temporal key (step 6).
+set -euo pipefail
+umask 077
+
+vm_dir="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+# shellcheck source=lib.sh
+source "$vm_dir/lib.sh"
+
+usage() {
+    echo "usage: sudo ${0##*/} --project <slug> --client-id <id> --infisical-project-id <id> [--replace-secret]" >&2
+    echo "       (the three options are required on the first run only)" >&2
+    exit 2
+}
+
+opt_project="" opt_client_id="" opt_project_id="" replace_secret=no
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --project | --client-id | --infisical-project-id)
+            [[ $# -ge 2 && -n "$2" ]] || usage
+            case "$1" in
+                --project) opt_project="$2" ;;
+                --client-id) opt_client_id="$2" ;;
+                --infisical-project-id) opt_project_id="$2" ;;
+            esac
+            shift 2
+            ;;
+        --replace-secret) replace_secret=yes; shift ;;
+        -h | --help) usage ;;
+        *) echo "${0##*/}: unknown argument '$1'" >&2; usage ;;
+    esac
+done
+
+require_root
+LOG=/var/log/factory-bootstrap.log
+exec 9> /run/factory-bootstrap.lock
+flock -n 9 || die "another bootstrap is running"
+
+log() { printf '%s %s\n' "$(date -Is)" "$*" >> "$LOG"; }
+say() { echo "$*"; log "$*"; }
+changes=0
+changed() { changes=$((changes + 1)); say "bootstrap: changed: $*"; }
+
+log "==== bootstrap from $vm_dir"
+
+# Provision must have run: the users, the read-only checkout and the dev shell.
+[[ "$(user_home factory-worker)" == /home/factory-worker && "$(stat -c '%U %a' /home/factory-worker 2>/dev/null)" == "factory-worker 700" ]] \
+    || die "factory-worker or its 0700 home is missing; run provision first"
+[[ -f "$FACTORY_DIR/.provisioned-commit" && -x "$NIX_BIN/nix" ]] || die "$FACTORY_DIR is not provisioned; run provision first"
+
+project="${opt_project:-$(project_setting FACTORY_PROJECT)}"
+client_id="${opt_client_id:-$(project_setting FACTORY_INFISICAL_CLIENT_ID)}"
+project_id="${opt_project_id:-$(project_setting FACTORY_INFISICAL_PROJECT_ID)}"
+missing=()
+[[ -n "$project" ]] || missing+=(--project)
+[[ -n "$client_id" ]] || missing+=(--client-id)
+[[ -n "$project_id" ]] || missing+=(--infisical-project-id)
+[[ ${#missing[@]} == 0 ]] || die "${missing[*]} required (no $PROJECT_ENV yet, or it lacks them)"
+[[ "$project" =~ $SLUG_RE ]] || die "project '$project' is not a slug (lowercase letters, digits, hyphens)"
+[[ "$client_id" =~ $INFISICAL_ID_RE ]] || die "--client-id is not an Infisical client ID"
+[[ "$project_id" =~ $INFISICAL_ID_RE ]] || die "--infisical-project-id is not an Infisical project ID"
+version="$(factory_version)" || die "factory_version in $FACTORY_DIR/factory/definition/factory.yaml is not vX.Y.Z"
+queue="step.$project.$version"
+
+# factory-worker's secrets folder.
+group="$(id -gn factory-worker)"
+if [[ ! -d "$WORKER_SECRETS_DIR" ]]; then
+    install -d -m 0700 -o factory-worker -g "$group" "$WORKER_SECRETS_DIR"
+    changed "created $WORKER_SECRETS_DIR (factory-worker, 0700)"
+elif [[ "$(stat -c '%U:%G %a' "$WORKER_SECRETS_DIR")" != "factory-worker:$group 700" ]]; then
+    chown factory-worker:"$group" "$WORKER_SECRETS_DIR"
+    chmod 0700 "$WORKER_SECRETS_DIR"
+    changed "$WORKER_SECRETS_DIR set to factory-worker, 0700"
+fi
+
+candidate=""
+trap '[[ -z "$candidate" ]] || rm -f "$candidate"' EXIT
+if [[ -s "$CLIENT_SECRET_FILE" && $replace_secret == no ]]; then
+    if [[ "$(stat -c '%U:%G %a' "$CLIENT_SECRET_FILE")" != "factory-worker:$group 400" ]]; then
+        chown factory-worker:"$group" "$CLIENT_SECRET_FILE"
+        chmod 0400 "$CLIENT_SECRET_FILE"
+        changed "$CLIENT_SECRET_FILE set to factory-worker, 0400"
+    fi
+    test_file="$CLIENT_SECRET_FILE"
+else
+    secret=""
+    if [[ -t 0 ]]; then
+        read -rs -p "Infisical client secret for project-vms on this VM (input hidden): " secret || true
+        echo >&2
+    else
+        IFS= read -r secret || [[ -n "$secret" ]] || die "no client secret on standard input"
+    fi
+    secret="${secret%$'\r'}"
+    if [[ "$secret" =~ ^[[:space:]]*([^[:space:][:cntrl:]]+)[[:space:]]*$ ]]; then
+        secret="${BASH_REMATCH[1]}"
+    else
+        die "the client secret must be one word with no spaces; nothing stored"
+    fi
+    if [[ -s "$CLIENT_SECRET_FILE" && "$(< "$CLIENT_SECRET_FILE")" == "$secret" ]]; then
+        say "bootstrap: the client secret given is the one already stored"
+        test_file="$CLIENT_SECRET_FILE"
+    else
+        candidate="$(mktemp "$WORKER_SECRETS_DIR/.infisical-client-secret.XXXXXX")"
+        printf '%s\n' "$secret" > "$candidate"
+        chown factory-worker:"$group" "$candidate"
+        chmod 0400 "$candidate"
+        test_file="$candidate"
+    fi
+    unset secret
+fi
+
+# One login as factory-worker, then the Copilot token check. Nothing is stored or written before the
+# login succeeds, and project.env is written only once the project ID has been read from.
+result="$(worker_identity_test "$test_file" "$client_id" "$project_id" "$INFISICAL_ENV" "$COPILOT_TOKEN_KEY" || true)"
+status="${result%%:*}"
+detail="${result#*: }"
+
+summary() {
+    local state="no changes"
+    [[ $changes == 0 ]] || state="changed ($changes)"
+    say "bootstrap $project: $state, $1"
+}
+
+if [[ "$status" == login-failed ]]; then
+    [[ -z "$candidate" ]] || say "bootstrap: the new client secret was not stored"
+    summary "FAIL Infisical login as factory-worker (project-vms): $detail"
+    exit 1
+fi
+
+if [[ -n "$candidate" ]]; then
+    if [[ -e "$CLIENT_SECRET_FILE" ]]; then what=replaced; else what=stored; fi
+    mv -f "$candidate" "$CLIENT_SECRET_FILE"
+    candidate=""
+    changed "$what the client secret in $CLIENT_SECRET_FILE (factory-worker, 0400)"
+fi
+
+if [[ "$status" == read-failed ]]; then
+    summary "Infisical login ok; FAIL reading lab-dev/$INFISICAL_ENV (check --infisical-project-id): $detail; $PROJECT_ENV not written"
+    exit 1
+fi
+
+settings="# Written by factory/vm/bootstrap. Identifiers, not secrets; re-run bootstrap to change them.
+# The project-vms client secret is in FACTORY_INFISICAL_CLIENT_SECRET_FILE, readable only by factory-worker.
+FACTORY_PROJECT=$project
+FACTORY_TASK_QUEUE=$queue
+FACTORY_INFISICAL_PROJECT_ID=$project_id
+FACTORY_INFISICAL_ENV=$INFISICAL_ENV
+FACTORY_INFISICAL_CLIENT_ID=$client_id
+FACTORY_INFISICAL_CLIENT_SECRET_FILE=$CLIENT_SECRET_FILE"
+
+etc_dir="$(dirname "$PROJECT_ENV")"
+if [[ ! -d "$etc_dir" ]]; then
+    install -d -m 0755 -o root -g root "$etc_dir"
+fi
+if [[ "$(cat "$PROJECT_ENV" 2>/dev/null || true)" != "$settings" ]]; then
+    tmp="$(mktemp "$etc_dir/.project.env.XXXXXX")"
+    printf '%s\n' "$settings" > "$tmp"
+    chmod 0644 "$tmp"
+    if [[ -e "$PROJECT_ENV" ]]; then what=updated; else what=wrote; fi
+    mv -f "$tmp" "$PROJECT_ENV"
+    changed "$what $PROJECT_ENV (project $project, queue $queue)"
+elif [[ "$(stat -c '%U:%G %a' "$PROJECT_ENV")" != "root:root 644" ]]; then
+    chown root:root "$PROJECT_ENV"
+    chmod 0644 "$PROJECT_ENV"
+    changed "$PROJECT_ENV set to root, 0644"
+fi
+
+if [[ "$status" == missing ]]; then
+    summary "Infisical login ok; FAIL $COPILOT_TOKEN_KEY not found in lab-dev/$INFISICAL_ENV"
+    exit 1
+fi
+summary "Infisical login ok, $COPILOT_TOKEN_KEY found in lab-dev/$INFISICAL_ENV, queue $queue"

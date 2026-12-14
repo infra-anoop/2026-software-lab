@@ -114,4 +114,53 @@ spec_found="$(specify_version factory-agent)"
 if [[ "$spec_found" == "${spec_pin#v}" ]]; then pass "specify ${spec_pin#v} for factory-agent (spec-kit.version)"
 else fail "specify ${spec_pin#v} for factory-agent (spec-kit.version)" "found '${spec_found:-none}'"; fi
 
+# Identity (bootstrap)
+if [[ ! -e "$PROJECT_ENV" ]]; then
+    echo "NOT BOOTSTRAPPED: run sudo factory/vm/bootstrap --project <slug> --client-id <id> --infisical-project-id <id>"
+else
+    absent=()
+    for key in "${PROJECT_ENV_KEYS[@]}"; do
+        [[ -n "$(project_setting "$key")" ]] || absent+=("$key")
+    done
+    owner="$(stat -c '%U:%G %a' "$PROJECT_ENV")"
+    if [[ ${#absent[@]} == 0 && "$owner" == "root:root 644" ]]; then
+        pass "$PROJECT_ENV has the project settings, root-owned 0644 ($(project_setting FACTORY_PROJECT))"
+    else
+        fail "$PROJECT_ENV has the project settings, root-owned 0644" "${absent[*]:+missing ${absent[*]}; }found $owner"
+    fi
+
+    project="$(project_setting FACTORY_PROJECT)"
+    queue="$(project_setting FACTORY_TASK_QUEUE)"
+    if version="$(factory_version)" && [[ "$queue" == "step.$project.$version" ]]; then
+        pass "task queue $queue matches the provisioned factory version"
+    else
+        fail "task queue matches the provisioned factory version" "found '$queue', expected 'step.$project.${version:-?}'; re-run bootstrap"
+    fi
+
+    secret_file="$(project_setting FACTORY_INFISICAL_CLIENT_SECRET_FILE)"
+    secret_file="${secret_file:-$CLIENT_SECRET_FILE}"
+    found="$(stat -c '%U %a' "$secret_file" 2>/dev/null || echo missing)"
+    if [[ "$found" == "factory-worker 400" && -s "$secret_file" ]]; then
+        pass "client secret $secret_file owned by factory-worker, mode 0400"
+    else
+        fail "client secret $secret_file owned by factory-worker, mode 0400" "found '$found'"
+    fi
+
+    if ! as_user factory-agent test -r . 2>/dev/null; then
+        fail "factory-agent cannot read the client secret (EXP11, VM part)" "factory-agent cannot run commands in its own home"
+    elif as_user factory-agent test -r "$secret_file" 2>/dev/null \
+        || as_user factory-agent cat "$secret_file" >/dev/null 2>&1; then
+        fail "factory-agent cannot read the client secret (EXP11, VM part)"
+    else
+        pass "factory-agent cannot read the client secret (EXP11, VM part)"
+    fi
+
+    if login="$(worker_identity_test "$secret_file" "$(project_setting FACTORY_INFISICAL_CLIENT_ID)" \
+        "$(project_setting FACTORY_INFISICAL_PROJECT_ID)" "$(project_setting FACTORY_INFISICAL_ENV)")"; then
+        pass "Infisical login as factory-worker (project-vms)"
+    else
+        fail "Infisical login as factory-worker (project-vms)" "${login#*: }"
+    fi
+fi
+
 [[ $failures == 0 ]]

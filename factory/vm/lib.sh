@@ -8,6 +8,19 @@ DEVSHELL_PROFILE=/nix/var/nix/profiles/factory-devshell
 FACTORY_USERS=(factory-worker factory-agent)
 VM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# Identity (bootstrap). project.env holds identifiers only; the client secret is in factory-worker's home.
+PROJECT_ENV=/etc/factory/project.env
+PROJECT_ENV_KEYS=(FACTORY_PROJECT FACTORY_TASK_QUEUE FACTORY_INFISICAL_PROJECT_ID FACTORY_INFISICAL_ENV
+    FACTORY_INFISICAL_CLIENT_ID FACTORY_INFISICAL_CLIENT_SECRET_FILE)
+WORKER_SECRETS_DIR=/home/factory-worker/secrets
+CLIENT_SECRET_FILE="$WORKER_SECRETS_DIR/infisical-client-secret"
+INFISICAL_ENV=dev
+COPILOT_TOKEN_KEY=COPILOT_GITHUB_TOKEN
+# Queue version until factory/definition/factory.yaml sets factory_version.
+FACTORY_VERSION_UNSET=v0.0.0
+SLUG_RE='^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
+INFISICAL_ID_RE='^[A-Za-z0-9._-]{1,128}$'
+
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # Steps write their status lines to fd 3 (provision's terminal) and everything else to the log.
@@ -69,4 +82,75 @@ specify_version() {
     # shellcheck disable=SC2016 # expanded inside the dev shell
     devshell_run "$1" bash -c 'PATH="$(uv tool dir --bin):$PATH"; command -v specify >/dev/null || exit 0; specify version' 2>/dev/null \
         | grep 'CLI Version' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true
+}
+
+project_setting() {
+    [[ -f "$PROJECT_ENV" ]] || return 0
+    sed -n "s/^$1=//p" "$PROJECT_ENV" | tail -n 1
+}
+
+# vX.Y.Z from factory_version in the provisioned checkout's definition/factory.yaml, else FACTORY_VERSION_UNSET.
+factory_version() {
+    local file="$FACTORY_DIR/factory/definition/factory.yaml" v
+    if [[ ! -f "$file" ]]; then
+        echo "$FACTORY_VERSION_UNSET"
+        return 0
+    fi
+    v="$(sed -n 's/^factory_version:[[:space:]]*//p' "$file" | head -n 1 | tr -d "\"' \r")"
+    v="${v%%#*}"
+    v="${v#factory-}"
+    [[ "$v" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+    echo "v${v#v}"
+}
+
+# Runs as factory-worker inside the dev shell. Args: secret file, client ID, project ID, environment,
+# optional key. The client secret reaches `infisical login` only through that process's environment
+# (INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET), and the access token reaches `infisical secrets get` only
+# through INFISICAL_TOKEN; /proc/<pid>/environ is readable only by the same user and root. Neither
+# value is printed: the key's value goes straight into awk, which only counts non-empty lines.
+read -r -d '' IDENTITY_TEST_SCRIPT <<'EOF' || true
+set -uo pipefail
+secret_file="$1" client_id="$2" project_id="$3" env="$4" key="${5:-}"
+say() { echo "identity-test: $*"; exit 0; }
+export INFISICAL_DISABLE_UPDATE_CHECK=true INFISICAL_DISABLE_TELEMETRY=1 DO_NOT_TRACK=1
+command -v infisical >/dev/null || say "login-failed: infisical is not in the dev shell"
+secret="" token=""
+IFS= read -r secret < "$secret_file" || [[ -n "$secret" ]] || say "login-failed: cannot read $secret_file"
+err="$(mktemp "$HOME/.identity-test.XXXXXX")" || say "login-failed: cannot create a temporary file"
+trap 'rm -f "$err"' EXIT
+detail() {
+    local t
+    t="$(tr -d '\r' < "$err" | grep -v '^[[:space:]]*$' | tail -n 2 | tr '\n' ' ')"
+    [[ -n "$secret" ]] && t="${t//"$secret"/[redacted]}"
+    [[ -n "$token" ]] && t="${t//"$token"/[redacted]}"
+    printf '%s' "${t:-no error output}"
+}
+token="$(INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET="$secret" infisical login --method=universal-auth \
+    --client-id="$client_id" --silent --plain 2>"$err")"
+rc=$?
+token="${token//[[:space:]]/}"
+[[ $rc == 0 && -n "$token" ]] || say "login-failed: $(detail)"
+[[ -n "$key" ]] || say "ok: login"
+found="$(INFISICAL_TOKEN="$token" infisical secrets get "$key" --projectId "$project_id" --env "$env" \
+    --path / --plain --silent 2>"$err" | awk 'NF && $0 != "*not found*" { n++ } END { print n + 0 }'
+    exit "${PIPESTATUS[0]}")"
+rc=$?
+[[ $rc == 0 ]] || say "read-failed: $(detail)"
+[[ "$found" == 1 ]] || say "missing: $key"
+say "ok: $key found"
+EOF
+
+# Args: secret file, client ID, project ID, environment, optional key. Prints "<status>: <detail>"
+# (ok, login-failed, read-failed or missing); returns 0 only for ok.
+worker_identity_test() {
+    local out result
+    out="$(devshell_run factory-worker bash -c "$IDENTITY_TEST_SCRIPT" identity-test "$@" < /dev/null 2>&1 || true)"
+    result="$(grep '^identity-test: ' <<< "$out" | tail -n 1 || true)"
+    if [[ -z "$result" ]]; then
+        echo "login-failed: could not run the test in the dev shell: $(tail -n 2 <<< "$out" | tr '\n' ' ')"
+        return 1
+    fi
+    result="${result#identity-test: }"
+    echo "$result"
+    [[ "$result" == ok:* ]]
 }

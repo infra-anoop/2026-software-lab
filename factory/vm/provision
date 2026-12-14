@@ -58,6 +58,7 @@ else
     result=FAIL
 fi
 cat "$sc_out" >> "$LOG"
+grep '^NOT BOOTSTRAPPED' "$sc_out" || true
 if [[ $result == FAIL ]]; then
     grep '^FAIL' "$sc_out" || tail -n 15 "$sc_out" | sed 's/^/  /'
 fi
