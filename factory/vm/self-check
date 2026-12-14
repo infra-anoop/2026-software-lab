@@ -114,6 +114,90 @@ spec_found="$(specify_version factory-agent)"
 if [[ "$spec_found" == "${spec_pin#v}" ]]; then pass "specify ${spec_pin#v} for factory-agent (spec-kit.version)"
 else fail "specify ${spec_pin#v} for factory-agent (spec-kit.version)" "found '${spec_found:-none}'"; fi
 
+# Agent unit, polkit rule and launcher directories. Nothing here starts Copilot: the agent unit started
+# below has no credential files, so systemd fails it before ExecStart (and agent-run refuses to run).
+polkit_version="$(dpkg-query -W -f='${Version}' polkitd 2>/dev/null || true)"
+polkit_major="${polkit_version%%[!0-9]*}"
+if (( ${polkit_major:-0} >= 106 )) && [[ -d /etc/polkit-1/rules.d ]]; then
+    pass "polkitd $polkit_version reads JavaScript rules from /etc/polkit-1/rules.d"
+else
+    fail "polkitd 106 or later reads JavaScript rules from /etc/polkit-1/rules.d" "found '${polkit_version:-none}'"
+fi
+
+for pair in "${AGENT_FILES[@]}"; do
+    read -r src dst <<< "$pair"
+    if cmp -s "$vm_dir/$src" "$dst" && [[ "$(stat -c '%U %a' "$dst")" == "root 644" ]]; then
+        pass "$dst installed from factory/vm/$src"
+    else
+        fail "$dst installed from factory/vm/$src"
+    fi
+done
+
+probe_id="self-check-$$"
+probe_unit="$AGENT_UNIT@$probe_id.service"
+props="$(systemctl show -p LoadState -p User -p KillMode -p Type -p RemainAfterExit "$probe_unit" 2>&1 | sort | tr '\n' ' ')"
+if [[ "$props" == "KillMode=control-group LoadState=loaded RemainAfterExit=yes Type=exec User=factory-agent " ]]; then
+    pass "$AGENT_UNIT@.service: User=factory-agent, KillMode=control-group, Type=exec, RemainAfterExit=yes"
+else
+    fail "$AGENT_UNIT@.service: User=factory-agent, KillMode=control-group, Type=exec, RemainAfterExit=yes" "found '$props'"
+fi
+
+for spec in "$LAUNCH_DIR factory-worker:factory-worker 700" "$RUNS_DIR root:factory-worker 2750"; do
+    read -r dir want_owner want_mode <<< "$spec"
+    found="$(stat -c '%U:%G %a' "$dir" 2>/dev/null || echo missing)"
+    if [[ "$found" == "$want_owner $want_mode" ]]; then pass "$dir owned by $want_owner, mode $want_mode"
+    else fail "$dir owned by $want_owner, mode $want_mode" "found '$found'"; fi
+    if ! as_user factory-agent test -r . 2>/dev/null; then
+        fail "factory-agent cannot read $dir" "factory-agent cannot run commands in its own home"
+    elif as_user factory-agent test -r "$dir" -o -x "$dir" 2>/dev/null; then
+        fail "factory-agent cannot read $dir"
+    else
+        pass "factory-agent cannot read $dir"
+    fi
+done
+
+as_worker() { as_user factory-worker "$@" 2>&1; }
+refused() { [[ "$1" == *"Access denied"* || "$1" == *"nteractive authentication required"* ]]; }
+
+if [[ -e "$LAUNCH_DIR/$probe_id" ]]; then
+    fail "factory-worker can start, reset and stop $probe_unit" "$LAUNCH_DIR/$probe_id exists; not started"
+else
+    start_out="$(as_worker systemctl --no-ask-password start "$probe_unit" || true)"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        [[ "$(systemctl show -P ActiveState "$probe_unit")" == activating ]] || break
+        sleep 1
+    done
+    probe_status="$(systemctl show -P ExecMainStatus "$probe_unit")"
+    reset_out="$(as_worker systemctl --no-ask-password reset-failed "$probe_unit" || true)"
+    stop_out="$(as_worker systemctl --no-ask-password stop "$probe_unit" || true)"
+    if refused "$start_out" || refused "$reset_out" || refused "$stop_out"; then
+        fail "factory-worker can start, reset and stop $probe_unit" "$start_out $reset_out $stop_out"
+    elif [[ "$probe_status" != 243 && "$probe_status" != 2 ]]; then
+        fail "factory-worker can start, reset and stop $probe_unit" "expected exit 243 (no credentials) or 2, found '$probe_status'"
+    else
+        pass "factory-worker can start, reset and stop $probe_unit (exit $probe_status without credentials)"
+    fi
+    systemctl stop "$probe_unit" 2>/dev/null || true
+    systemctl reset-failed "$probe_unit" 2>/dev/null || true
+    rm -f "$RUNS_DIR/$probe_id.log"
+fi
+
+checks=(
+    "factory-worker is refused other units|as_worker systemctl --no-ask-password start $PROBE_UNIT"
+    "factory-worker is refused $AGENT_UNIT@ units not named by a run ID|as_worker systemctl --no-ask-password start $AGENT_UNIT@Not_A_Run_ID.service"
+    "factory-worker is refused systemd-run|as_worker systemd-run --no-ask-password --quiet --unit=$AGENT_UNIT@$probe_id-run.service /bin/true"
+    "factory-agent is refused $AGENT_UNIT@ units|as_user factory-agent systemctl --no-ask-password start $probe_unit"
+)
+for check in "${checks[@]}"; do
+    name="${check%%|*}"
+    read -ra cmd <<< "${check#*|}"
+    out="$("${cmd[@]}" 2>&1 || true)"
+    if refused "$out"; then pass "$name"; else fail "$name" "got '$out'"; fi
+done
+systemctl stop "$AGENT_UNIT@Not_A_Run_ID.service" "$AGENT_UNIT@$probe_id-run.service" "$probe_unit" 2>/dev/null || true
+systemctl reset-failed "$AGENT_UNIT@Not_A_Run_ID.service" "$AGENT_UNIT@$probe_id-run.service" "$probe_unit" 2>/dev/null || true
+rm -f "$RUNS_DIR/Not_A_Run_ID.log" "$RUNS_DIR/$probe_id-run.log" "$RUNS_DIR/$probe_id.log"
+
 # Identity (bootstrap)
 if [[ ! -e "$PROJECT_ENV" ]]; then
     echo "NOT BOOTSTRAPPED: run sudo factory/vm/bootstrap --project <slug> --client-id <id> --infisical-project-id <id>"

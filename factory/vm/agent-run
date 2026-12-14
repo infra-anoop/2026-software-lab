@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# One unattended Copilot CLI run inside factory-agent@<run-id>.service, as factory-agent (decision 9).
+# Usage: ExecStart of that unit only; factory/vm/agent-launch starts it.
+# The token and the prompt arrive as systemd credentials. The token reaches Copilot only through its
+# environment and the prompt through standard input; neither is printed or put on a command line.
+set -euo pipefail
+umask 077
+
+vm_dir="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+# shellcheck source=lib.sh
+source "$vm_dir/lib.sh"
+
+say() { echo "agent-run: $*"; }
+refuse() { say "error: $*"; exit 2; }
+
+run_id="${1:-}"
+[[ "$run_id" =~ $RUN_ID_RE ]] || refuse "run ID '$run_id' does not match $RUN_ID_RE"
+[[ "$(id -un)" == factory-agent ]] || refuse "must run as factory-agent"
+creds="${CREDENTIALS_DIRECTORY:-/nonexistent}"
+token_file="$creds/$TOKEN_CREDENTIAL"
+prompt_file="$creds/$PROMPT_CREDENTIAL"
+[[ -s "$token_file" && -s "$prompt_file" ]] \
+    || refuse "the $TOKEN_CREDENTIAL and $PROMPT_CREDENTIAL credentials are missing; start runs with agent-launch"
+token=""
+IFS= read -r token < "$token_file" || [[ -n "$token" ]] || refuse "cannot read the $TOKEN_CREDENTIAL credential"
+
+# Auto-update off three ways: no cached download to run, COPILOT_AUTO_UPDATE=false, --no-auto-update.
+rm -rf "$HOME/.cache/copilot"
+mkdir -p "$HOME/work"
+work="$HOME/work/$run_id"
+mkdir "$work" 2>/dev/null || refuse "$work already exists"
+cd "$work"
+say "run $run_id in $work, Copilot CLI from the dev shell of $FACTORY_DIR"
+
+export COPILOT_GITHUB_TOKEN="$token" COPILOT_AUTO_UPDATE=false
+unset token
+export PATH="$NIX_BIN:/usr/local/bin:/usr/bin:/bin"
+exec nix develop "$FACTORY_DIR" --command copilot --allow-all --no-ask-user --no-auto-update --no-color \
+    --secret-env-vars="$COPILOT_TOKEN_KEY" < "$prompt_file"

@@ -21,6 +21,25 @@ FACTORY_VERSION_UNSET=v0.0.0
 SLUG_RE='^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
 INFISICAL_ID_RE='^[A-Za-z0-9._-]{1,128}$'
 
+# Agent runs (decisions 29, 47). agent-launch, as factory-worker, hands the token and the prompt to one
+# factory-agent@<run-id>.service as systemd credentials. The unit file and the polkit rule repeat these.
+RUN_ID_RE='^[a-z0-9][a-z0-9-]{0,62}$'
+AGENT_UNIT=factory-agent
+LAUNCH_DIR=/run/factory-worker
+RUNS_DIR=/var/log/factory-runs
+TOKEN_CREDENTIAL=copilot-github-token
+PROMPT_CREDENTIAL=prompt
+PROBE_UNIT=factory-polkit-probe.service
+# "<file under factory/vm> <installed path>", installed by provision.d/60-agent-unit.sh.
+AGENT_FILES=(
+    "systemd/factory-agent@.service /etc/systemd/system/factory-agent@.service"
+    "systemd/$PROBE_UNIT /etc/systemd/system/$PROBE_UNIT"
+    "polkit/10-factory-agent.rules /etc/polkit-1/rules.d/10-factory-agent.rules"
+    "tmpfiles/factory.conf /etc/tmpfiles.d/factory.conf"
+)
+AGENT_DROPIN_SRC=systemd/factory-agent@.service.d
+AGENT_DROPIN_DIR=/etc/systemd/system/factory-agent@.service.d
+
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # Steps write their status lines to fd 3 (provision's terminal) and everything else to the log.
@@ -62,13 +81,15 @@ user_home() {
     getent passwd "$1" | cut -d: -f6
 }
 
-# Run a command as a factory user with a clean environment, from that user's home.
+# Run a command as a factory user with a clean environment, from that user's home. Root switches with
+# runuser; the user itself (agent-launch as factory-worker) runs the command directly.
 as_user() {
-    local user="$1" home
+    local user="$1" home switch=()
     shift
     home="$(user_home "$user")"
     [[ -n "$home" ]] || return 1
-    runuser -u "$user" -- env -i -C "$home" HOME="$home" USER="$user" LOGNAME="$user" \
+    [[ "$(id -un)" == "$user" ]] || switch=(runuser -u "$user" --)
+    "${switch[@]}" env -i -C "$home" HOME="$home" USER="$user" LOGNAME="$user" \
         PATH="$NIX_BIN:/usr/local/bin:/usr/bin:/bin" "$@"
 }
 
@@ -104,13 +125,14 @@ factory_version() {
 }
 
 # Runs as factory-worker inside the dev shell. Args: secret file, client ID, project ID, environment,
-# optional key. The client secret reaches `infisical login` only through that process's environment
-# (INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET), and the access token reaches `infisical secrets get` only
-# through INFISICAL_TOKEN; /proc/<pid>/environ is readable only by the same user and root. Neither
-# value is printed: the key's value goes straight into awk, which only counts non-empty lines.
+# optional key, optional output file. The client secret reaches `infisical login` only through that
+# process's environment (INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET), and the access token reaches
+# `infisical secrets get` only through INFISICAL_TOKEN; /proc/<pid>/environ is readable only by the
+# same user and root. Neither value is printed. The key's value goes straight into awk, which only
+# counts non-empty lines, or, with an output file, into that new file (mode 0600), which awk then counts.
 read -r -d '' IDENTITY_TEST_SCRIPT <<'EOF' || true
 set -uo pipefail
-secret_file="$1" client_id="$2" project_id="$3" env="$4" key="${5:-}"
+secret_file="$1" client_id="$2" project_id="$3" env="$4" key="${5:-}" out="${6:-}"
 say() { echo "identity-test: $*"; exit 0; }
 export INFISICAL_DISABLE_UPDATE_CHECK=true INFISICAL_DISABLE_TELEMETRY=1 DO_NOT_TRACK=1
 command -v infisical >/dev/null || say "login-failed: infisical is not in the dev shell"
@@ -131,17 +153,30 @@ rc=$?
 token="${token//[[:space:]]/}"
 [[ $rc == 0 && -n "$token" ]] || say "login-failed: $(detail)"
 [[ -n "$key" ]] || say "ok: login"
-found="$(INFISICAL_TOKEN="$token" infisical secrets get "$key" --projectId "$project_id" --env "$env" \
-    --path / --plain --silent 2>"$err" | awk 'NF && $0 != "*not found*" { n++ } END { print n + 0 }'
-    exit "${PIPESTATUS[0]}")"
+get_value() {
+    INFISICAL_TOKEN="$token" infisical secrets get "$key" --projectId "$project_id" --env "$env" \
+        --path / --plain --silent 2>"$err"
+}
+count_lines() { awk 'NF && $0 != "*not found*" { n++ } END { print n + 0 }' "$@"; }
+if [[ -z "$out" ]]; then
+    found="$(get_value | count_lines; exit "${PIPESTATUS[0]}")"
+    rc=$?
+    [[ $rc == 0 ]] || say "read-failed: $(detail)"
+    [[ "$found" == 1 ]] || say "missing: $key"
+    say "ok: $key found"
+fi
+[[ ! -e "$out" ]] || say "read-failed: $out already exists"
+(umask 077 && : > "$out" && chmod 0600 "$out" && get_value > "$out")
 rc=$?
-[[ $rc == 0 ]] || say "read-failed: $(detail)"
-[[ "$found" == 1 ]] || say "missing: $key"
-say "ok: $key found"
+found="$(count_lines "$out" 2>/dev/null)"
+[[ $rc == 0 ]] || { rm -f "$out"; say "read-failed: $(detail)"; }
+[[ "$found" == 1 ]] || { rm -f "$out"; say "missing: $key"; }
+say "ok: $key written to $out"
 EOF
 
-# Args: secret file, client ID, project ID, environment, optional key. Prints "<status>: <detail>"
-# (ok, login-failed, read-failed or missing); returns 0 only for ok.
+# Args: secret file, client ID, project ID, environment, optional key, optional output file (which
+# receives the key's value). Prints "<status>: <detail>" (ok, login-failed, read-failed or missing);
+# returns 0 only for ok.
 worker_identity_test() {
     local out result
     out="$(devshell_run factory-worker bash -c "$IDENTITY_TEST_SCRIPT" identity-test "$@" < /dev/null 2>&1 || true)"
