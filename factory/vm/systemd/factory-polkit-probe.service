@@ -1,0 +1,10 @@
+# A harmless unit that factory/vm/self-check tries to start as factory-worker, which must be refused.
+# Installed by factory/vm/provision.
+
+[Unit]
+Description=Factory polkit probe (does nothing)
+
+[Service]
+Type=oneshot
+User=nobody
+ExecStart=/bin/true

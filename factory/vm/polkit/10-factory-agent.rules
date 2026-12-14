@@ -1,0 +1,22 @@
+// factory-worker may start, stop and reset the failed state of agent units, factory-agent@<run-id>.service,
+// and do nothing else through systemd; factory-agent may do nothing through systemd (decision 29).
+// systemd passes the unit and verb details only for actions on one existing unit; StartTransientUnit
+// (systemd-run) carries none, so it is refused. Reading unit state needs no authorization.
+// Installed by factory/vm/provision. Named 10- so it is read before the distribution's rules.
+polkit.addRule(function (action, subject) {
+    if (action.id.indexOf("org.freedesktop.systemd1.") !== 0) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    if (subject.user === "factory-worker" && action.id === "org.freedesktop.systemd1.manage-units") {
+        var unit = action.lookup("unit");
+        var verb = action.lookup("verb");
+        if (unit && /^factory-agent@[a-z0-9][a-z0-9-]{0,62}\.service$/.test(unit) &&
+            (verb === "start" || verb === "stop" || verb === "reset-failed")) {
+            return polkit.Result.YES;
+        }
+    }
+    if (subject.user === "factory-worker" || subject.user === "factory-agent") {
+        return polkit.Result.NO;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

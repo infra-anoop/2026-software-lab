@@ -1,0 +1,36 @@
+# One agent run as factory-agent (decisions 9, 29, 47). Instance: the run ID, ^[a-z0-9][a-z0-9-]{0,62}$.
+# Started only by factory/vm/agent-launch as factory-worker, which polkit allows to start, stop and
+# reset these units and nothing else (/etc/polkit-1/rules.d/10-factory-agent.rules).
+# Installed by factory/vm/provision. Later steps add drop-ins in factory-agent@.service.d/, kept in
+# factory/vm/systemd/factory-agent@.service.d/: resource limits (step 4.6), the egress fence (step 4.5)
+# and Copilot telemetry (step 4.8).
+
+[Unit]
+Description=Factory agent run %i
+
+[Service]
+Type=exec
+User=factory-agent
+Group=factory-agent
+WorkingDirectory=~
+ExecStart=/opt/factory/factory/vm/agent-run %i
+# Stays loaded after the agent exits so agent-launch can read its exit status; agent-launch then stops it.
+RemainAfterExit=yes
+Restart=no
+KillMode=control-group
+TimeoutStopSec=30s
+
+# Read by systemd as root from the launcher's directory and copied to $CREDENTIALS_DIRECTORY, readable
+# only by factory-agent. A missing file fails the start before ExecStart runs.
+LoadCredential=copilot-github-token:/run/factory-worker/%i/copilot-github-token
+LoadCredential=prompt:/run/factory-worker/%i/prompt
+
+# Opened by systemd as root: /var/log/factory-runs is root:factory-worker 2750, so the log is
+# root:factory-worker 0640 (0666 less UMask) and stays out of the journal.
+StandardInput=null
+StandardOutput=append:/var/log/factory-runs/%i.log
+StandardError=inherit
+UMask=0027
+
+NoNewPrivileges=yes
+PrivateTmp=yes

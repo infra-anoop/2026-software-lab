@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# Start one agent run (decisions 9, 29, 47). Run as factory-worker:
+#   sudo -u factory-worker /opt/factory/factory/vm/agent-launch --id <run-id> --prompt-file <file>
+# Reads COPILOT_GITHUB_TOKEN from lab-dev with the VM's Infisical identity, hands it and the prompt to
+# factory-agent@<run-id>.service as systemd credentials, deletes the files once the unit has started,
+# and waits. Exits with the agent's exit code and prints one summary line. On SIGINT, SIGTERM or SIGHUP
+# it stops the unit, confirms the unit's cgroup is empty and exits 128 + the signal number.
+set -euo pipefail
+umask 077
+
+vm_dir="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+# shellcheck source=lib.sh
+source "$vm_dir/lib.sh"
+
+usage() {
+    echo "usage: sudo -u factory-worker ${0##*/} --id <run-id> --prompt-file <file>" >&2
+    exit 2
+}
+
+run_id="" prompt_src=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --id | --prompt-file)
+            [[ $# -ge 2 && -n "$2" ]] || usage
+            if [[ "$1" == --id ]]; then run_id="$2"; else prompt_src="$2"; fi
+            shift 2
+            ;;
+        -h | --help) usage ;;
+        *) echo "${0##*/}: unknown argument '$1'" >&2; usage ;;
+    esac
+done
+[[ -n "$run_id" && -n "$prompt_src" ]] || usage
+
+[[ "$(id -un)" == factory-worker ]] || die "run as factory-worker (sudo -u factory-worker $0 ...)"
+[[ "$run_id" =~ $RUN_ID_RE ]] || die "run ID '$run_id' does not match $RUN_ID_RE"
+[[ -f "$prompt_src" && -r "$prompt_src" && -s "$prompt_src" ]] || die "$prompt_src is not a readable, non-empty file"
+[[ "$(readlink -f "$prompt_src")" != "$WORKER_SECRETS_DIR"/* ]] || die "the prompt file may not be in $WORKER_SECRETS_DIR"
+[[ -f "$PROJECT_ENV" ]] || die "$PROJECT_ENV is missing; run bootstrap"
+settings=()
+for key in FACTORY_INFISICAL_CLIENT_SECRET_FILE FACTORY_INFISICAL_CLIENT_ID FACTORY_INFISICAL_PROJECT_ID \
+    FACTORY_INFISICAL_ENV; do
+    value="$(project_setting "$key")"
+    [[ -n "$value" ]] || die "$PROJECT_ENV has no $key; re-run bootstrap"
+    settings+=("$value")
+done
+[[ "$(stat -c '%U %a' "$LAUNCH_DIR" 2>/dev/null)" == "factory-worker 700" ]] \
+    || die "$LAUNCH_DIR is missing or not factory-worker's with mode 0700; run provision"
+
+unit="$AGENT_UNIT@$run_id.service"
+output="$RUNS_DIR/$run_id.log"
+run_dir="$LAUNCH_DIR/$run_id"
+[[ ! -e "$output" ]] || die "run ID $run_id was used before ($output exists)"
+state="$(systemctl show -P ActiveState "$unit" 2>/dev/null || true)"
+[[ "$state" == inactive ]] || die "$unit is ${state:-unknown}, not inactive"
+
+cancel="" started=no finished=no cgroup="" t0="$SECONDS"
+signal_number() { kill -l "$1"; }
+trap 'cancel=INT' INT
+trap 'cancel=TERM' TERM
+trap 'cancel=HUP' HUP
+
+remove_credentials() { rm -rf "$run_dir"; }
+
+# Sets active, sub, main_code and main_status from the unit; keeps the last ControlGroup seen.
+read_unit() {
+    local key value
+    active="" sub="" main_code="" main_status=""
+    while IFS='=' read -r key value; do
+        case "$key" in
+            ActiveState) active="$value" ;;
+            SubState) sub="$value" ;;
+            ExecMainCode) main_code="$value" ;;
+            ExecMainStatus) main_status="$value" ;;
+            ControlGroup) [[ -z "$value" ]] || cgroup="$value" ;;
+        esac
+    done < <(systemctl show -p ActiveState -p SubState -p ExecMainCode -p ExecMainStatus -p ControlGroup \
+        "$unit" 2>/dev/null || true)
+}
+
+# Stops the unit (ending every process in it), clears a failed state and waits up to 10 s for its
+# cgroup to be empty. Returns 1 if processes are left.
+stop_unit() {
+    local cg events i
+    systemctl --no-ask-password --quiet stop "$unit" || true
+    if [[ "$(systemctl show -P ActiveState "$unit" 2>/dev/null || true)" == failed ]]; then
+        systemctl --no-ask-password --quiet reset-failed "$unit" || true
+    fi
+    cg="${cgroup:-/system.slice/system-factory\\x2dagent.slice/$unit}"
+    events="/sys/fs/cgroup$cg/cgroup.events"
+    for ((i = 0; i < 10; i++)); do
+        if [[ ! -e "$events" ]] || grep -qx 'populated 0' "$events" 2>/dev/null; then
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
+
+# shellcheck disable=SC2329 # run by the EXIT trap
+on_exit() {
+    remove_credentials
+    if [[ $started == yes && $finished == no ]]; then
+        stop_unit || echo "${0##*/}: error: processes are left in $unit" >&2
+    fi
+}
+trap on_exit EXIT
+
+summary() {
+    echo "${0##*/}: $unit, $1, $((SECONDS - t0))s, output $output"
+}
+
+mkdir -m 0700 "$run_dir"
+install -m 0600 "$prompt_src" "$run_dir/$PROMPT_CREDENTIAL"
+result="$(worker_identity_test "${settings[@]}" "$COPILOT_TOKEN_KEY" "$run_dir/$TOKEN_CREDENTIAL" || true)"
+if [[ -n "$cancel" ]]; then
+    summary "cancelled by SIG$cancel before the unit started, exit $((128 + $(signal_number "$cancel")))"
+    exit $((128 + $(signal_number "$cancel")))
+fi
+[[ "$result" == ok:* ]] || die "cannot read $COPILOT_TOKEN_KEY from lab-dev/${settings[3]}: $result"
+
+t0="$SECONDS"
+started=yes
+start_err="$(systemctl --no-ask-password --quiet start "$unit" 2>&1)" || true
+remove_credentials
+
+while [[ -z "$cancel" ]]; do
+    read_unit
+    [[ "$active" != failed && "$active" != inactive && "$sub" != exited ]] || break
+    sleep 1 &
+    wait $! || true
+done
+
+if [[ -n "$cancel" ]]; then
+    rc=$((128 + $(signal_number "$cancel")))
+    what="cancelled by SIG$cancel"
+else
+    case "$main_code" in
+        1) rc="$main_status" what="agent exited $main_status" ;;
+        2 | 3) rc=$((128 + main_status)) what="agent killed by signal $main_status" ;;
+        *) rc=1 what="agent did not run (${start_err:-$active/$sub})" ;;
+    esac
+fi
+finished=yes
+if stop_unit; then
+    summary "$what, unit stopped, cgroup empty, exit $rc"
+else
+    [[ "$rc" != 0 ]] || rc=1
+    summary "$what, FAIL processes left in the unit's cgroup, exit $rc"
+fi
+exit "$rc"
