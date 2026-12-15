@@ -17,7 +17,10 @@ fi
 install -d -m 0755 -o root -g root "$(dirname "$DEVSHELL_ENV")"
 env_new="$(mktemp "$DEVSHELL_ENV.XXXXXX")"
 trap 'rm -f "$env_new"' EXIT
-"$NIX_BIN/nix" print-dev-env "$DEVSHELL_PROFILE" > "$env_new"
+# print-dev-env embeds the current directory (out, prefix and an -rpath in NIX_LDFLAGS become
+# $PWD/outputs/out), so render from FACTORY_DIR to get the same file wherever provision is started;
+# self-check compares against a render from the same directory.
+(cd "$FACTORY_DIR" && "$NIX_BIN/nix" print-dev-env "$DEVSHELL_PROFILE") > "$env_new"
 grep -q '^export PATH' "$env_new" || die "nix print-dev-env $DEVSHELL_PROFILE gave no environment"
 if ! cmp -s "$env_new" "$DEVSHELL_ENV" || [[ "$(stat -c '%U:%G %a' "$DEVSHELL_ENV")" != "root:root 644" ]]; then
     chmod 0644 "$env_new"

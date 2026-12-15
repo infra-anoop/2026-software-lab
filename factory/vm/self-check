@@ -144,7 +144,9 @@ target="$(readlink -f "$DEVSHELL_PROFILE" 2>/dev/null || true)"
 if [[ "$target" == /nix/store/* && -e "$target" ]]; then pass "dev shell GC root $DEVSHELL_PROFILE"
 else fail "dev shell GC root $DEVSHELL_PROFILE"; fi
 
-env_now="$("$NIX_BIN/nix" print-dev-env "$DEVSHELL_PROFILE" 2>/dev/null | sha256sum || true)"
+# print-dev-env embeds the current directory ($PWD/outputs/out), so render from FACTORY_DIR, as
+# provision.d/40-devshell.sh does, to compare the same thing wherever self-check is started.
+env_now="$( (cd "$FACTORY_DIR" && "$NIX_BIN/nix" print-dev-env "$DEVSHELL_PROFILE") 2>/dev/null | sha256sum || true)"
 env_file="$(sha256sum < "$DEVSHELL_ENV" 2>/dev/null || true)"
 found="$(stat -c '%U:%G %a' "$DEVSHELL_ENV" 2>/dev/null || echo missing)"
 if [[ "$found" == "root:root 644" && -n "$env_file" && "$env_file" == "$env_now" ]]; then
