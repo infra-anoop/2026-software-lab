@@ -224,6 +224,11 @@ else
         sleep 1
     done
     probe_status="$(systemctl show -P ExecMainStatus "$probe_unit")"
+    # Missing credentials fail the first command, the fence check in ExecStartPre, before ExecStart.
+    if [[ "$(systemctl show -P ExecMainStartTimestampMonotonic "$probe_unit")" == 0 \
+        && "$(systemctl show -P ExecStartPre "$probe_unit")" =~ status=([0-9]+) ]]; then
+        probe_status="${BASH_REMATCH[1]}"
+    fi
     reset_out="$(as_worker systemctl --no-ask-password reset-failed "$probe_unit" || true)"
     stop_out="$(as_worker systemctl --no-ask-password stop "$probe_unit" || true)"
     if refused "$start_out" || refused "$reset_out" || refused "$stop_out"; then
@@ -284,6 +289,11 @@ if [[ "$deps" =~ Requires=.*$EGRESS_UNIT && "$deps" =~ Requires=.*$FACTORY_DNS_U
 else
     fail "$AGENT_UNIT@.service requires and follows $EGRESS_UNIT and $FACTORY_DNS_UNIT" "found '$deps'"
 fi
+
+dropin="/etc/systemd/system/$AGENT_UNIT@.service.d/egress.conf"
+fence_pre="ExecStartPre=+/usr/sbin/nft list table ${EGRESS_TABLE[*]}"
+if grep -qxF "$fence_pre" "$dropin" 2>/dev/null; then pass "$dropin checks the fence table at start ($fence_pre)"
+else fail "$dropin checks the fence table at start ($fence_pre)" "line missing"; fi
 
 off_list=example.com on_list=api.github.com off_addr=1.1.1.1
 https_code() { as_user "$1" curl -s -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 15 "$2" 2>/dev/null || true; }
