@@ -12,7 +12,7 @@ These principles decide every factory choice: reasoning before tokens, cost prop
 
 ## Principles
 
-Seventeen principles, grouped by what they govern. The first five carry the lessons of the aborted first iteration.
+Eighteen principles, grouped by what they govern. The first five carry the lessons of the aborted first iteration.
 
 | ID | Principle | Why |
 | --- | --- | --- |
@@ -33,6 +33,7 @@ Seventeen principles, grouped by what they govern. The first five carry the less
 | GP15 | **GitHub is the hub:** workspaces hand work to each other only by pushing a branch, and only one workspace writes to a branch at a time. | Workspaces stay replaceable; two workspaces writing one branch lose commits. Checkout rules live in the architecture document |
 | GP16 | **Iterate with deep retrospectives.** Each iteration ends with a critical, numbers-based review that produces proposals to improve the factory against measured quality factors, before the next one starts. | Learning is the main goal |
 | GP17 | **Escalate to the human with decisions readable without reading code.** | Anoop works at spec and review level, not in files |
+| GP18 | **Recreatable by recipe.** Anoop's laptop holds only his SSH key and secret-zero; it needs a browser and ssh, nothing installed. Every machine the factory runs on (project VMs, the control VM, the Codespace) can be destroyed at any time and is recreated by an automated recipe from the repo and managed services, with no rediscovery. Durable state lives only in managed services; a loss costs at most the work since the last checkpoint commit. | Machines hand-tended over time accrete state nobody can rebuild; destruction is rare, so a bounded loss is acceptable, but recreation must not mean a day of rediscovery. |
 
 ## When principles conflict
 
