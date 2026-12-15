@@ -34,6 +34,23 @@ The full tree is in Build Plan v1.0, "Folder structure". The Python package foll
 - Workflow modules import `domain/` and `runtime/activities.py` through Temporal's sandbox passthrough, as Temporal advises for models and activities kept in separate files; any other third-party import in a workflow module needs a written reason.
 - Data (`definition/`, `roles/`) holds no code; code holds no settings that belong in `definition/`.
 
+## Infrastructure layers
+
+This is a guide for deciding where infrastructure goes, not a requirement.
+
+- **0. Manual on purpose:** account signups, billing, the root of trust, and creating secret values (Infisical is the only place a human puts a secret, decision 44).
+- **1. Factory estate:** settings of the online services (GitHub, Supabase, Temporal Cloud, Infisical, Railway, Logfire) and long-lived machines such as the control VM, declared in files with a drift check. The tool (OpenTofu or Pulumi) is chosen at Gate A, before step 6 builds the control VM.
+- **2. Machine contents:** one mechanism for project VMs and the control VM, assuming only Ubuntu and systemd so it is not tied to one provider (decision 48). System daemons come from the distribution's packages, which carry their security fixes.
+- **3. Toolchain shared with the devcontainer:** the repo's `flake.nix`; Python tools through uv.
+- **4. Database schema:** migrations.
+- **5. Per-machine identity:** `vm/bootstrap`.
+
+Project VMs are runtime resources the engine creates and deletes (part 21); only their template (layer 2) is infrastructure code.
+
+### Layer 2 shape
+
+`vm/root/` mirrors the target paths, in systemd's and Linux's own formats (units and drop-ins, `sysusers.d`, `tmpfiles.d`, `nftables.conf`, `dnsmasq.d`, polkit rules, `nix.conf`, `sysctl.d`). `vm/packages.txt` lists the distribution packages. `provision` installs the listed packages, syncs the tree, runs `systemd-sysusers` and `systemd-tmpfiles`, reloads systemd and restarts only units whose files changed; steps that install software (Nix, the repo, the dev shell, Spec Kit) stay as `provision.d` steps. A CI check allows files in `vm/root/` only under an allow-listed set of paths, a fixed list of `provision.d` steps, and packages only in `packages.txt`. A new kind of thing is added by editing that allow list in the same pull request (decision 48).
+
 ## Names and identifiers
 
 These come from Architecture v1.0 (reliability chain, releases, workflow runtime rules); the formats below are the agreed spelling.
