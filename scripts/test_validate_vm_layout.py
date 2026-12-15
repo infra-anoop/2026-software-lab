@@ -38,7 +38,37 @@ def vm(tmp_path: Path) -> Path:
 
 
 def test_repo_layout_passes() -> None:
-    assert vvl.validate(vvl.DEFAULT_VM_DIR) == []
+    assert vvl.validate(vvl.DEFAULT_VM_DIR, vvl.DEFAULT_DEVCONTAINER) == []
+
+
+_DEVCONTAINER = """{
+    // comment
+    "features": {
+        "ghcr.io/devcontainers/features/nix:1": {
+            "version": "%s",
+            "multiUser": false
+        },
+        "ghcr.io/devcontainers/features/sshd:1": { "version": "latest" }
+    }
+}
+"""
+
+
+@pytest.mark.parametrize(("feature_version", "ok"), [("2.36.0", True), ("latest", False), ("2.35.1", False)])
+def test_devcontainer_nix_matches_pin(vm: Path, feature_version: str, ok: bool) -> None:
+    (vm / "nix.version").write_text("2.36.0\n")
+    devcontainer = vm.parent / "devcontainer.json"
+    devcontainer.write_text(_DEVCONTAINER % feature_version)
+    errors = vvl.validate(vm, devcontainer)
+    assert (errors == []) if ok else (len(errors) == 1 and "differs from factory/vm/nix.version" in errors[0])
+
+
+def test_devcontainer_nix_without_version_fails(vm: Path) -> None:
+    (vm / "nix.version").write_text("2.36.0\n")
+    devcontainer = vm.parent / "devcontainer.json"
+    devcontainer.write_text('{"features": {"ghcr.io/devcontainers/features/nix:1": {}, "x": {"version": "2.36.0"}}}')
+    errors = vvl.validate(vm, devcontainer)
+    assert len(errors) == 1 and "no version option" in errors[0]
 
 
 def test_minimal_layout_passes(vm: Path) -> None:
