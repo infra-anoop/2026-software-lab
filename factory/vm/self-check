@@ -338,16 +338,19 @@ else
 fi
 rm -f "$rendered"
 
-deps="$(systemctl show -p Requires -p After "$AGENT_UNIT@$probe_id.service" 2>/dev/null | tr '\n' ' ')"
-if [[ "$deps" =~ Requires=.*$EGRESS_UNIT && "$deps" =~ Requires=.*$FACTORY_DNS_UNIT \
+# R2: BindsTo factory-dns, so agents stop with it.
+deps="$(systemctl show -p Requires -p BindsTo -p After "$AGENT_UNIT@$probe_id.service" 2>/dev/null | tr '\n' ' ')"
+name="$AGENT_UNIT@.service requires $EGRESS_UNIT, is bound to $FACTORY_DNS_UNIT and follows both"
+if [[ "$deps" =~ Requires=.*$EGRESS_UNIT && "$deps" =~ BindsTo=.*$FACTORY_DNS_UNIT \
     && "$deps" =~ After=.*$EGRESS_UNIT && "$deps" =~ After=.*$FACTORY_DNS_UNIT ]]; then
-    pass "$AGENT_UNIT@.service requires and follows $EGRESS_UNIT and $FACTORY_DNS_UNIT"
+    pass "$name"
 else
-    fail "$AGENT_UNIT@.service requires and follows $EGRESS_UNIT and $FACTORY_DNS_UNIT" "found '$deps'"
+    fail "$name" "found '$deps'"
 fi
 
 dropin="/etc/systemd/system/$AGENT_UNIT@.service.d/egress.conf"
-fence_pre="ExecStartPre=+/usr/sbin/nft list table ${EGRESS_TABLE[*]}"
+# Queued question 3: the listing goes to /dev/null, not the run's log.
+fence_pre="ExecStartPre=+/bin/sh -c 'exec /usr/sbin/nft list table ${EGRESS_TABLE[*]} >/dev/null'"
 if grep -qxF "$fence_pre" "$dropin" 2>/dev/null; then pass "$dropin checks the fence table at start ($fence_pre)"
 else fail "$dropin checks the fence table at start ($fence_pre)" "line missing"; fi
 

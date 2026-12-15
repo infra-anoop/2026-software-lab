@@ -44,21 +44,14 @@ for dst in "${previous[@]}"; do
     [[ -n "$dst" && -z "${in_tree[$dst]:-}" ]] || continue
     if [[ -e "$dst" || -L "$dst" ]]; then
         if [[ "$dst" =~ ^/etc/systemd/system/[^/]+$ && "$dst" != *@.* ]]; then
-            systemctl disable --now "${dst##*/}" || true
+            # R8: a unit that cannot be stopped and disabled is an error, not left behind.
+            systemctl disable --now "${dst##*/}" || die "cannot stop and disable ${dst##*/}; $dst kept"
         fi
         rm -f "$dst"
         changed "removed $dst (no longer in factory/vm/root)"
         touched+=("$dst")
     fi
 done
-manifest="$(printf '%s\n' "${files[@]}")"
-if [[ "$(cat "$OS_MANIFEST" 2>/dev/null || true)" != "$manifest" ]]; then
-    install -d -m 0755 -o root -g root "$(dirname "$OS_MANIFEST")"
-    printf '%s\n' "$manifest" > "$OS_MANIFEST.new"
-    chmod 0644 "$OS_MANIFEST.new"
-    mv -f "$OS_MANIFEST.new" "$OS_MANIFEST"
-    changed "recorded ${#files[@]} files in $OS_MANIFEST"
-fi
 
 mapfile -t sysusers_files < <(printf '%s\n' "${files[@]}" | grep '^/etc/sysusers\.d/.*\.conf$' || true)
 if [[ ${#sysusers_files[@]} -gt 0 ]]; then
@@ -137,3 +130,14 @@ for unit in "${!restart[@]}"; do
     systemctl try-restart "$unit"
     echo "restarted $unit if it was running"
 done
+
+# R8: recorded last, once the reload, removals and restarts above have all succeeded, so a failed run
+# leaves the old manifest and the next run retries the removals.
+manifest="$(printf '%s\n' "${files[@]}")"
+if [[ "$(cat "$OS_MANIFEST" 2>/dev/null || true)" != "$manifest" ]]; then
+    install -d -m 0755 -o root -g root "$(dirname "$OS_MANIFEST")"
+    printf '%s\n' "$manifest" > "$OS_MANIFEST.new"
+    chmod 0644 "$OS_MANIFEST.new"
+    mv -f "$OS_MANIFEST.new" "$OS_MANIFEST"
+    changed "recorded ${#files[@]} files in $OS_MANIFEST"
+fi

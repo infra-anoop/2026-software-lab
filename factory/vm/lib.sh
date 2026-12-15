@@ -34,6 +34,8 @@ INFISICAL_ID_RE='^[A-Za-z0-9._-]{1,128}$'
 RUN_ID_RE='^[a-z0-9][a-z0-9-]{0,62}$'
 AGENT_UNIT=factory-agent
 LAUNCH_DIR=/run/factory-worker
+# Held by agent-launch for a whole run: one agent run at a time per VM (R5). Not a run ID (leading dot).
+LAUNCH_LOCK="$LAUNCH_DIR/.agent-launch.lock"
 RUNS_DIR=/var/log/factory-runs
 TOKEN_CREDENTIAL=copilot-github-token
 PROMPT_CREDENTIAL=prompt
