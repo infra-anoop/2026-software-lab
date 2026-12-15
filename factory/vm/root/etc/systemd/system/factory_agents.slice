@@ -1,0 +1,21 @@
+# All agent runs together (decision 9, part 26, S4-16): factory-agent@.service.d/limits.conf puts every
+# factory-agent@<run-id>.service here. Limits are shares of the VM, so its size does not matter. No
+# [Install]: systemd starts a slice when a unit is placed in it.
+#
+# The underscore keeps this slice at the top level, beside system.slice, which holds factory-dns and the
+# worker. A dash would make it a child of factory.slice (factory-agents.slice); CPU weight is shared only
+# among siblings, and there it would have none, so CPUWeight=20 would change nothing.
+
+[Unit]
+Description=Factory agent runs
+
+[Slice]
+# At MemoryMax the kernel OOM-kills inside the slice and systemd stops that agent's unit with
+# Result=oom-kill (agent-launch: "killed: memory limit"). No MemoryHigh: with no swap the kernel can
+# only throttle above it, so a growing agent stalls between MemoryHigh and MemoryMax for minutes to
+# hours instead of being killed.
+MemoryMax=80%
+MemorySwapMax=0
+TasksMax=1024
+# Default is 100. Agents may use idle cores, but the worker and factory-dns win when they compete. No CPUQuota.
+CPUWeight=20
