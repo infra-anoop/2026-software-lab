@@ -65,8 +65,9 @@ for step in "${steps[@]}"; do
     fi
 done
 
-printf '\n== %s self-check\n' "$(date -Is)" >> "$LOG"
-if "$vm_dir/self-check" > "$sc_out" 2>&1; then
+# R8, R9: managed state only, no probes, so a steady re-run starts no unit; and not bootstrapped yet is not a failure.
+printf '\n== %s self-check --provision-only\n' "$(date -Is)" >> "$LOG"
+if "$vm_dir/self-check" --provision-only > "$sc_out" 2>&1; then
     result=PASS
 else
     result=FAIL
@@ -78,5 +79,5 @@ if [[ $result == FAIL ]]; then
 fi
 
 if [[ -s "$changes" ]]; then state=changed; else state="no changes"; fi
-echo "provision $short: ${#steps[@]} steps, $state, self-check $result"
+echo "provision $short: ${#steps[@]} steps, $state, self-check --provision-only $result"
 [[ $result == PASS ]]
