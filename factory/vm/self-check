@@ -386,7 +386,8 @@ fi
 
 # Identity (bootstrap)
 if [[ ! -e "$PROJECT_ENV" ]]; then
-    echo "NOT BOOTSTRAPPED: run sudo factory/vm/bootstrap --project <slug> --client-id <id> --infisical-project-id <id>"
+    # The IDs come from factory/vm/enrollment.env (S4-23).
+    echo "NOT BOOTSTRAPPED: run sudo $FACTORY_DIR/factory/vm/bootstrap --project <slug>"
 else
     absent=()
     for key in "${PROJECT_ENV_KEYS[@]}"; do

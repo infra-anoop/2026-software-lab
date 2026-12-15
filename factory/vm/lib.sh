@@ -18,6 +18,8 @@ VM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ENV=/etc/factory/project.env
 PROJECT_ENV_KEYS=(FACTORY_PROJECT FACTORY_TASK_QUEUE FACTORY_INFISICAL_PROJECT_ID FACTORY_INFISICAL_ENV
     FACTORY_INFISICAL_CLIENT_ID FACTORY_INFISICAL_CLIENT_SECRET_FILE)
+# The client ID and lab-dev project ID every VM enrolls with, kept in the repo (S4-23).
+ENROLLMENT_ENV="$VM_DIR/enrollment.env"
 WORKER_SECRETS_DIR=/home/factory-worker/secrets
 CLIENT_SECRET_FILE="$WORKER_SECRETS_DIR/infisical-client-secret"
 INFISICAL_ENV=dev
@@ -159,9 +161,11 @@ egress_domains() {
     sed -e 's/#.*//' -e 's/[[:space:]]//g' "${1:-$EGRESS_ALLOW}" | grep -v '^$' || true
 }
 
+# Args: key, optional file (default PROJECT_ENV; ENROLLMENT_ENV for the repo's identifiers, S4-23).
 project_setting() {
-    [[ -f "$PROJECT_ENV" ]] || return 0
-    sed -n "s/^$1=//p" "$PROJECT_ENV" | tail -n 1
+    local file="${2:-$PROJECT_ENV}"
+    [[ -f "$file" ]] || return 0
+    sed -n "s/^$1=//p" "$file" | tail -n 1
 }
 
 # vX.Y.Z from factory_version in the provisioned checkout's definition/factory.yaml, else FACTORY_VERSION_UNSET.
@@ -184,6 +188,8 @@ factory_version() {
 # `infisical secrets get` only through INFISICAL_TOKEN; /proc/<pid>/environ is readable only by the
 # same user and root. Neither value is printed. The key's value goes straight into awk, which only
 # counts non-empty lines, or, with an output file, into that new file (mode 0600), which awk then counts.
+# A CLI failure is reported as a fixed category matched from its output (R7); the output itself, with
+# the secret and the token redacted, goes only to an "identity-test-raw:" line for the caller's log.
 read -r -d '' IDENTITY_TEST_SCRIPT <<'EOF' || true
 set -uo pipefail
 secret_file="$1" client_id="$2" project_id="$3" env="$4" key="${5:-}" out="${6:-}"
@@ -194,18 +200,35 @@ secret="" token=""
 IFS= read -r secret < "$secret_file" || [[ -n "$secret" ]] || say "login-failed: cannot read $secret_file"
 err="$(mktemp "$HOME/.identity-test.XXXXXX")" || say "login-failed: cannot create a temporary file"
 trap 'rm -f "$err"' EXIT
-detail() {
-    local t
-    t="$(tr -d '\r' < "$err" | grep -v '^[[:space:]]*$' | tail -n 2 | tr '\n' ' ')"
-    [[ -n "$secret" ]] && t="${t//"$secret"/[redacted]}"
-    [[ -n "$token" ]] && t="${t//"$token"/[redacted]}"
-    printf '%s' "${t:-no error output}"
+# Arg: login or read. Prints the redacted output as a raw line, then one category (Infisical CLI 0.45).
+category() {
+    local t raw
+    t="$(tr -d '\r' < "$err")"
+    raw="$(grep -v '^[[:space:]]*$' <<< "$t" | tail -n 5 | tr '\n' ' ')"
+    [[ -n "$secret" ]] && raw="${raw//"$secret"/[redacted]}"
+    [[ -n "$token" ]] && raw="${raw//"$token"/[redacted]}"
+    echo "identity-test-raw: $1: ${raw:-no error output}"
+    if [[ "$t" =~ unable\ to\ complete\ api\ request|dial\ tcp|no\ such\ host|connection\ refused|i/o\ timeout|deadline\ exceeded|TLS\ handshake|network\ is\ unreachable ]]; then
+        echo "network error"
+    elif [[ "$t" =~ (status-code=|Response\ Code:\ )40[13]|Invalid\ credentials|revoked ]]; then
+        if [[ $1 == login ]]; then echo "login refused"; else echo "access denied"; fi
+    elif [[ $1 == read && "$t" =~ (status-code=|Response\ Code:\ )404|[Nn]ot\ found ]]; then
+        echo "project or environment not found"
+    else
+        echo "unexpected output"
+    fi
+}
+fail_with() {
+    local lines
+    lines="$(category "$2")"
+    echo "${lines%$'\n'*}"
+    say "$1: ${lines##*$'\n'}"
 }
 token="$(INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET="$secret" infisical login --method=universal-auth \
     --client-id="$client_id" --silent --plain 2>"$err")"
 rc=$?
 token="${token//[[:space:]]/}"
-[[ $rc == 0 && -n "$token" ]] || say "login-failed: $(detail)"
+[[ $rc == 0 && -n "$token" ]] || fail_with login-failed login
 [[ -n "$key" ]] || say "ok: login"
 get_value() {
     INFISICAL_TOKEN="$token" infisical secrets get "$key" --projectId "$project_id" --env "$env" \
@@ -215,28 +238,38 @@ count_lines() { awk 'NF && $0 != "*not found*" { n++ } END { print n + 0 }' "$@"
 if [[ -z "$out" ]]; then
     found="$(get_value | count_lines; exit "${PIPESTATUS[0]}")"
     rc=$?
-    [[ $rc == 0 ]] || say "read-failed: $(detail)"
-    [[ "$found" == 1 ]] || say "missing: $key"
+    [[ $rc == 0 ]] || fail_with read-failed read
+    [[ "$found" == 1 ]] || say "missing: secret not found"
     say "ok: $key found"
 fi
 [[ ! -e "$out" ]] || say "read-failed: $out already exists"
 (umask 077 && : > "$out" && chmod 0600 "$out" && get_value > "$out")
 rc=$?
 found="$(count_lines "$out" 2>/dev/null)"
-[[ $rc == 0 ]] || { rm -f "$out"; say "read-failed: $(detail)"; }
-[[ "$found" == 1 ]] || { rm -f "$out"; say "missing: $key"; }
+[[ $rc == 0 ]] || { rm -f "$out"; fail_with read-failed read; }
+[[ "$found" == 1 ]] || { rm -f "$out"; say "missing: secret not found"; }
 say "ok: $key written to $out"
 EOF
 
+# When set (bootstrap: its root-only log), worker_identity_test appends the redacted CLI output there (R7).
+IDENTITY_TEST_LOG=""
+
 # Args: secret file, client ID, project ID, environment, optional key, optional output file (which
-# receives the key's value). Prints "<status>: <detail>" (ok, login-failed, read-failed or missing);
-# returns 0 only for ok.
+# receives the key's value). Prints "<status>: <detail>" (ok, login-failed, read-failed or missing),
+# where a failure's detail is a fixed category, never the CLI's output (R7); returns 0 only for ok.
 worker_identity_test() {
     local out result
     out="$(devshell_run factory-worker bash -c "$IDENTITY_TEST_SCRIPT" identity-test "$@" < /dev/null 2>&1 || true)"
     result="$(grep '^identity-test: ' <<< "$out" | tail -n 1 || true)"
+    if [[ -n "$IDENTITY_TEST_LOG" ]]; then
+        if [[ -n "$result" ]]; then
+            grep '^identity-test-raw: ' <<< "$out" >> "$IDENTITY_TEST_LOG" || true
+        else
+            tail -n 2 <<< "$out" | sed 's/^/identity-test-raw: dev shell: /' >> "$IDENTITY_TEST_LOG" || true
+        fi
+    fi
     if [[ -z "$result" ]]; then
-        echo "login-failed: could not run the test in the dev shell: $(tail -n 2 <<< "$out" | tr '\n' ' ')"
+        echo "login-failed: unexpected output (the test did not run in the dev shell)"
         return 1
     fi
     result="${result#identity-test: }"

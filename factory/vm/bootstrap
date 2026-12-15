@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Give a provisioned project VM its identity (decision 45). Idempotent; run as root after provision.
-# Usage: sudo <clone>/factory/vm/bootstrap --project <slug> --client-id <id> --infisical-project-id <id>
+# Usage: sudo <clone>/factory/vm/bootstrap --project <slug>
 #        sudo <clone>/factory/vm/bootstrap [--replace-secret]
-# The three options are required on the first run and kept in /etc/factory/project.env after that.
+# --project is required on the first run and kept in /etc/factory/project.env after that. The client ID
+# and the lab-dev project ID come from factory/vm/enrollment.env (S4-23); --client-id <id> and
+# --infisical-project-id <id> override them for this run.
 # The VM's own client secret for the project-vms identity is read from standard input (a hidden
 # prompt on a terminal, otherwise one line), only when none is stored yet or with --replace-secret.
+# A new secret replaces the stored one only after it has logged in and read lab-dev (R7).
 # Starts no service and fetches no Temporal key (step 6).
 set -euo pipefail
 umask 077
@@ -14,8 +17,8 @@ vm_dir="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 source "$vm_dir/lib.sh"
 
 usage() {
-    echo "usage: sudo ${0##*/} --project <slug> --client-id <id> --infisical-project-id <id> [--replace-secret]" >&2
-    echo "       (the three options are required on the first run only)" >&2
+    echo "usage: sudo ${0##*/} --project <slug> [--replace-secret] [--client-id <id>] [--infisical-project-id <id>]" >&2
+    echo "       (--project is required on the first run only; the IDs default to factory/vm/enrollment.env, S4-23)" >&2
     exit 2
 }
 
@@ -55,13 +58,12 @@ log "==== bootstrap from $vm_dir"
 [[ -f "$FACTORY_DIR/.provisioned-commit" && -x "$NIX_BIN/nix" ]] || die "$FACTORY_DIR is not provisioned; run provision first"
 
 project="${opt_project:-$(project_setting FACTORY_PROJECT)}"
-client_id="${opt_client_id:-$(project_setting FACTORY_INFISICAL_CLIENT_ID)}"
-project_id="${opt_project_id:-$(project_setting FACTORY_INFISICAL_PROJECT_ID)}"
-missing=()
-[[ -n "$project" ]] || missing+=(--project)
-[[ -n "$client_id" ]] || missing+=(--client-id)
-[[ -n "$project_id" ]] || missing+=(--infisical-project-id)
-[[ ${#missing[@]} == 0 ]] || die "${missing[*]} required (no $PROJECT_ENV yet, or it lacks them)"
+# The repo's enrollment identifiers unless overridden (S4-23).
+client_id="${opt_client_id:-$(project_setting FACTORY_INFISICAL_CLIENT_ID "$ENROLLMENT_ENV")}"
+project_id="${opt_project_id:-$(project_setting FACTORY_INFISICAL_PROJECT_ID "$ENROLLMENT_ENV")}"
+[[ -n "$project" ]] || die "--project required (no $PROJECT_ENV yet, or it lacks FACTORY_PROJECT)"
+[[ -n "$client_id" && -n "$project_id" ]] \
+    || die "$ENROLLMENT_ENV lacks FACTORY_INFISICAL_CLIENT_ID or FACTORY_INFISICAL_PROJECT_ID; pass --client-id and --infisical-project-id"
 [[ "$project" =~ $SLUG_RE ]] || die "project '$project' is not a slug (lowercase letters, digits, hyphens)"
 [[ "$client_id" =~ $INFISICAL_ID_RE ]] || die "--client-id is not an Infisical client ID"
 [[ "$project_id" =~ $INFISICAL_ID_RE ]] || die "--infisical-project-id is not an Infisical project ID"
@@ -115,8 +117,10 @@ else
     unset secret
 fi
 
-# One login as factory-worker, then the Copilot token check. Nothing is stored or written before the
-# login succeeds, and project.env is written only once the project ID has been read from.
+# One login as factory-worker, then the Copilot token check. A new secret is stored, and project.env
+# written, only once the login has succeeded and lab-dev has been read with it (R7). The CLI's
+# redacted output goes to this root-only log only, never to the terminal (R7).
+IDENTITY_TEST_LOG="$LOG"
 result="$(worker_identity_test "$test_file" "$client_id" "$project_id" "$INFISICAL_ENV" "$COPILOT_TOKEN_KEY" || true)"
 status="${result%%:*}"
 detail="${result#*: }"
@@ -127,9 +131,14 @@ summary() {
     say "bootstrap $project: $state, $1"
 }
 
-if [[ "$status" == login-failed ]]; then
-    [[ -z "$candidate" ]] || say "bootstrap: the new client secret was not stored"
-    summary "FAIL Infisical login as factory-worker (project-vms): $detail"
+# R7: a failed validation leaves the stored secret and project.env as they were.
+if [[ "$status" == login-failed || "$status" == read-failed ]]; then
+    [[ -z "$candidate" ]] || say "bootstrap: the new client secret was not stored; the stored one is unchanged"
+    if [[ "$status" == login-failed ]]; then
+        summary "FAIL Infisical login as factory-worker (project-vms): $detail; $PROJECT_ENV unchanged"
+    else
+        summary "Infisical login ok; FAIL reading lab-dev/$INFISICAL_ENV (check FACTORY_INFISICAL_PROJECT_ID): $detail; $PROJECT_ENV unchanged"
+    fi
     exit 1
 fi
 
@@ -138,11 +147,6 @@ if [[ -n "$candidate" ]]; then
     mv -f "$candidate" "$CLIENT_SECRET_FILE"
     candidate=""
     changed "$what the client secret in $CLIENT_SECRET_FILE (factory-worker, 0400)"
-fi
-
-if [[ "$status" == read-failed ]]; then
-    summary "Infisical login ok; FAIL reading lab-dev/$INFISICAL_ENV (check --infisical-project-id): $detail; $PROJECT_ENV not written"
-    exit 1
 fi
 
 settings="# Written by factory/vm/bootstrap. Identifiers, not secrets; re-run bootstrap to change them.
