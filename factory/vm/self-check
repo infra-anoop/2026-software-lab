@@ -200,6 +200,32 @@ else
     fail "$AGENT_UNIT@.service: User=factory-agent, KillMode=control-group, Type=exec, RemainAfterExit=yes" "found '$props'"
 fi
 
+# Resource limits (decision 9, S4-16). systemd turns MemoryMax=80% into bytes as below: RAM, or the root
+# cgroup's memory.max if lower, in whole pages.
+agent_slice=factory_agents.slice
+page="$(getconf PAGESIZE)"
+ram=$(($(getconf _PHYS_PAGES) * page))
+root_max="$(cat /sys/fs/cgroup/memory.max 2>/dev/null || true)"
+if [[ "$root_max" =~ ^[0-9]+$ ]] && ((root_max < ram)); then ram="$root_max"; fi
+pages=$((ram / page))
+pages80=$((pages * 8000 / 10000))
+max80=$((pages80 * page))
+props="$(systemctl show -p LoadState -p MemoryMax -p MemoryHigh -p MemorySwapMax -p TasksMax -p CPUWeight \
+    "$agent_slice" 2>&1 | LC_ALL=C sort | tr '\n' ' ')"
+name="$agent_slice: MemoryMax=80% ($max80), no MemoryHigh, MemorySwapMax=0, TasksMax=1024, CPUWeight=20"
+if [[ "$props" == "CPUWeight=20 LoadState=loaded MemoryHigh=infinity MemoryMax=$max80 MemorySwapMax=0 TasksMax=1024 " ]]; then
+    pass "$name"
+else
+    fail "$name" "found '$props'"
+fi
+
+props="$(systemctl show -p Slice -p RuntimeMaxUSec "$probe_unit" 2>&1 | LC_ALL=C sort | tr '\n' ' ')"
+if [[ "$props" == "RuntimeMaxUSec=4h Slice=$agent_slice " ]]; then
+    pass "$AGENT_UNIT@.service: Slice=$agent_slice, RuntimeMaxSec=4h (limits.conf)"
+else
+    fail "$AGENT_UNIT@.service: Slice=$agent_slice, RuntimeMaxSec=4h (limits.conf)" "found '$props'"
+fi
+
 for spec in "$LAUNCH_DIR factory-worker:factory-worker 700" "$RUNS_DIR root:factory-worker 2750"; do
     read -r dir want_owner want_mode <<< "$spec"
     found="$(stat -c '%U:%G %a' "$dir" 2>/dev/null || echo missing)"

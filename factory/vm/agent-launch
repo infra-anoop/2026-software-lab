@@ -3,8 +3,9 @@
 #   sudo -u factory-worker /opt/factory/factory/vm/agent-launch --id <run-id> --prompt-file <file>
 # Reads COPILOT_GITHUB_TOKEN from lab-dev with the VM's Infisical identity, hands it and the prompt to
 # factory-agent@<run-id>.service as systemd credentials, deletes the files once the unit has started,
-# and waits. Exits with the agent's exit code and prints one summary line. On SIGINT, SIGTERM or SIGHUP
-# it stops the unit, confirms the unit's cgroup is empty and exits 128 + the signal number.
+# and waits. Exits with the agent's exit code and prints one summary line, which names the memory or
+# wall-clock limit when one stopped the agent (factory_agents.slice, limits.conf). On SIGINT, SIGTERM
+# or SIGHUP it stops the unit, confirms the unit's cgroup is empty and exits 128 + the signal number.
 set -euo pipefail
 umask 077
 
@@ -61,20 +62,21 @@ trap 'cancel=HUP' HUP
 
 remove_credentials() { rm -rf "$run_dir"; }
 
-# Sets active, sub, main_code and main_status from the unit; keeps the last ControlGroup seen.
+# Sets active, sub, main_code, main_status and unit_result from the unit; keeps the last ControlGroup seen.
 read_unit() {
     local key value
-    active="" sub="" main_code="" main_status=""
+    active="" sub="" main_code="" main_status="" unit_result=""
     while IFS='=' read -r key value; do
         case "$key" in
             ActiveState) active="$value" ;;
             SubState) sub="$value" ;;
             ExecMainCode) main_code="$value" ;;
             ExecMainStatus) main_status="$value" ;;
+            Result) unit_result="$value" ;;
             ControlGroup) [[ -z "$value" ]] || cgroup="$value" ;;
         esac
-    done < <(systemctl show -p ActiveState -p SubState -p ExecMainCode -p ExecMainStatus -p ControlGroup \
-        "$unit" 2>/dev/null || true)
+    done < <(systemctl show -p ActiveState -p SubState -p ExecMainCode -p ExecMainStatus -p Result \
+        -p ControlGroup "$unit" 2>/dev/null || true)
 }
 
 # Stops the unit (ending every process in it), clears a failed state and waits up to 10 s for its
@@ -85,7 +87,7 @@ stop_unit() {
     if [[ "$(systemctl show -P ActiveState "$unit" 2>/dev/null || true)" == failed ]]; then
         systemctl --no-ask-password --quiet reset-failed "$unit" || true
     fi
-    cg="${cgroup:-/system.slice/system-factory\\x2dagent.slice/$unit}"
+    cg="${cgroup:-/factory_agents.slice/$unit}"
     events="/sys/fs/cgroup$cg/cgroup.events"
     for ((i = 0; i < 10; i++)); do
         if [[ ! -e "$events" ]] || grep -qx 'populated 0' "$events" 2>/dev/null; then
@@ -139,6 +141,16 @@ else
         2 | 3) rc=$((128 + main_status)) what="agent killed by signal $main_status" ;;
         *) rc=1 what="agent did not run (${start_err:-$active/$sub})" ;;
     esac
+    # Set by systemd when factory_agents.slice's MemoryMax or limits.conf's RuntimeMaxSec stopped the unit.
+    limit=""
+    case "$unit_result" in
+        oom-kill) limit="killed: memory limit" ;;
+        timeout) limit="stopped: wall-clock limit" ;;
+    esac
+    if [[ -n "$limit" ]]; then
+        what="$limit"
+        [[ "$rc" != 0 ]] || rc=1
+    fi
 fi
 finished=yes
 if stop_unit; then
