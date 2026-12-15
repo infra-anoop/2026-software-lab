@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# List the names factory-dns refused (not in /etc/factory/egress-allow.txt), most frequent first, to tune
+# the allow list (decision 46).
+# Usage: sudo factory/vm/egress-refused [--since <time>]   (journalctl's --since; default: today)
+set -euo pipefail
+
+usage() {
+    echo "usage: ${0##*/} [--since <time>]" >&2
+    exit 2
+}
+
+since=today
+case "${1:-}" in
+    "") ;;
+    --since)
+        [[ $# -eq 2 && -n "$2" ]] || usage
+        since="$2"
+        ;;
+    *) usage ;;
+esac
+
+# dnsmasq (log-queries=extra) names the query on its "query[TYPE] <name>" line and tags both that line
+# and the "config error is REFUSED" line with a serial number and the client's address.
+journalctl --unit factory-dns.service --since "$since" --no-pager --output cat \
+    | sed 's/^dnsmasq\[[0-9]*\]: //' \
+    | awk '$3 ~ /^query\[/ { name[$1 " " $2] = $4 } / is REFUSED/ && ($1 " " $2) in name { print name[$1 " " $2] }' \
+    | sort | uniq -c | sort -rn

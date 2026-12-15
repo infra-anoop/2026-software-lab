@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Multi-user (daemon) Nix at the version pinned in nix.version. Its settings, nix-command and flakes
-# included, are in the OS layer (root/etc/nix/nix.conf, provision.d/20-os-layer.sh).
+# included, are in the OS layer (root/etc/nix/nix.conf, provision.d/30-os-layer.sh).
 set -euo pipefail
 # shellcheck source=../lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"

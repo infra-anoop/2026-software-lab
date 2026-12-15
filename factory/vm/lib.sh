@@ -5,6 +5,12 @@ NIX_BIN=/nix/var/nix/profiles/default/bin
 FACTORY_DIR=/opt/factory
 FACTORY_URL=https://github.com/infra-anoop/2026-software-lab.git
 DEVSHELL_PROFILE=/nix/var/nix/profiles/factory-devshell
+# The dev shell's environment, written by provision.d/40-devshell.sh from DEVSHELL_PROFILE. Sourcing it
+# needs no Nix daemon, which factory-agent may not use (root/etc/nix/nix.conf, allowed-users).
+DEVSHELL_ENV=/var/lib/factory/devshell.env
+# Tools root installs for the factory users (Spec Kit), on PATH in the dev shell environment.
+TOOLS_DIR=/opt/factory-tools
+TOOLS_BIN="$TOOLS_DIR/bin"
 FACTORY_USERS=(factory-worker factory-agent)
 VM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -31,13 +37,22 @@ TOKEN_CREDENTIAL=copilot-github-token
 PROMPT_CREDENTIAL=prompt
 PROBE_UNIT=factory-polkit-probe.service
 
-# The OS layer (decision 48), applied by provision.d/20-os-layer.sh: root/ mirrors the target paths, and
+# The OS layer (decision 48), applied by provision.d/30-os-layer.sh: root/ mirrors the target paths, and
 # the manifest lists the files it installed, so files later dropped from root/ are removed.
 OS_TREE="$VM_DIR/root"
 OS_PACKAGES="$VM_DIR/packages.txt"
 OS_MANIFEST=/var/lib/factory/os-layer.manifest
 # Keeps an otherwise empty directory of root/ in git; its directory is created, the file is not installed.
 TREE_PLACEHOLDER=.gitkeep
+
+# factory-agent's egress fence (decision 46). root/etc/nftables.d/factory-egress.nft repeats the address.
+FACTORY_DNS_ADDR=127.0.10.53
+FACTORY_DNS_UNIT=factory-dns.service
+FACTORY_DNS_CONF=/run/factory-dns/dnsmasq.conf
+EGRESS_UNIT=factory-egress.service
+EGRESS_TABLE=(inet factory_egress)
+EGRESS_ALLOW=/etc/factory/egress-allow.txt
+DOMAIN_RE='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
 
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -111,16 +126,37 @@ as_user() {
         PATH="$NIX_BIN:/usr/local/bin:/usr/bin:/bin" "$@"
 }
 
+# Args: environment file, tools directory, command. Sources the dev shell environment without its
+# shellHook's banner, puts the tools directory first on PATH, runs the command and removes the
+# environment's temporary directory.
+read -r -d '' DEVSHELL_SCRIPT <<'EOF' || true
+env_file="$1" tools="$2"
+shift 2
+source "$env_file" > /dev/null 2>&1 < /dev/null
+trap 'rm -rf -- "${NIX_BUILD_TOP:-/nonexistent}"' EXIT
+PATH="$tools:$PATH"
+"$@"
+EOF
+
+# Run a command in the dev shell's environment as a factory user or root, from DEVSHELL_ENV.
 devshell_run() {
     local user="$1"
     shift
-    as_user "$user" nix develop "$FACTORY_DIR" --command "$@"
+    if [[ ! -r "$DEVSHELL_ENV" ]]; then
+        echo "$DEVSHELL_ENV is missing; run provision" >&2
+        return 1
+    fi
+    as_user "$user" bash -c "$DEVSHELL_SCRIPT" devshell "$DEVSHELL_ENV" "$TOOLS_BIN" "$@"
 }
 
 specify_version() {
-    # shellcheck disable=SC2016 # expanded inside the dev shell
-    devshell_run "$1" bash -c 'PATH="$(uv tool dir --bin):$PATH"; command -v specify >/dev/null || exit 0; specify version' 2>/dev/null \
+    devshell_run "$1" bash -c 'command -v specify >/dev/null || exit 0; specify version' 2>/dev/null \
         | grep 'CLI Version' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true
+}
+
+# Lines of EGRESS_ALLOW (or the given file) that are not comments or blank, one per line.
+egress_domains() {
+    sed -e 's/#.*//' -e 's/[[:space:]]//g' "${1:-$EGRESS_ALLOW}" | grep -v '^$' || true
 }
 
 project_setting() {

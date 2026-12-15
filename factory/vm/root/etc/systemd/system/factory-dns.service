@@ -1,0 +1,21 @@
+# factory-agent's DNS filter (decision 46): answers only the names in /etc/factory/egress-allow.txt,
+# forwarding them to the nameservers in /etc/resolv.conf and adding the answers to factory_egress's
+# sets; every other name gets REFUSED. The configuration is rendered at start, so a restart applies a
+# changed allow list or resolv.conf. Queries are logged to the journal; factory/vm/egress-refused lists
+# the refused names. Agent units require it. Installed and enabled by factory/vm/provision.
+
+[Unit]
+Description=Factory DNS filter for factory-agent
+Requires=factory-egress.service
+After=factory-egress.service network.target
+
+[Service]
+Type=simple
+RuntimeDirectory=factory-dns
+ExecStartPre=/opt/factory/factory/vm/factory-dns-config
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/run/factory-dns/dnsmasq.conf
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target

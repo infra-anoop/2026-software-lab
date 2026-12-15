@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The OS layer (decision 48): the packages in packages.txt, the files in root/ at their target paths
-# (root:root 0644), then the users, directories and units those files declare.
+# (root:root 0644), then the users, directories and units those files declare. Runs after 20-repo.sh
+# because units run scripts from the checkout in /opt/factory (factory-dns.service).
 set -euo pipefail
 # shellcheck source=../lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
@@ -42,6 +43,9 @@ previous=()
 for dst in "${previous[@]}"; do
     [[ -n "$dst" && -z "${in_tree[$dst]:-}" ]] || continue
     if [[ -e "$dst" || -L "$dst" ]]; then
+        if [[ "$dst" =~ ^/etc/systemd/system/[^/]+$ && "$dst" != *@.* ]]; then
+            systemctl disable --now "${dst##*/}" || true
+        fi
         rm -f "$dst"
         changed "removed $dst (no longer in factory/vm/root)"
         touched+=("$dst")
@@ -95,12 +99,41 @@ for dst in "${touched[@]}"; do
             ;;
         /etc/nix/nix.conf) restart[nix-daemon.service]=1 ;;
         /etc/sysctl.d/*) restart[systemd-sysctl.service]=1 ;;
+        /etc/nftables.d/*) restart[$EGRESS_UNIT]=1 ;;
     esac
 done
 if [[ $reload == yes ]]; then
     systemctl daemon-reload
 fi
+
+# Units in the tree with an [Install] section start at boot; the tree holds no symlinks, so enable them here.
+declare -A started=()
+for dst in "${files[@]}"; do
+    [[ "$dst" =~ ^/etc/systemd/system/[^/]+$ && "$dst" != *@.* ]] || continue
+    grep -q '^\[Install\]' "$dst" || continue
+    unit="${dst##*/}"
+    if ! systemctl is-enabled --quiet "$unit" || ! systemctl is-active --quiet "$unit"; then
+        systemctl enable --now "$unit"
+        changed "enabled and started $unit"
+        started[$unit]=1
+    fi
+done
+
+# factory-dns renders its configuration at start from the allow list, its render script (in the
+# checkout) and resolv.conf; restart it when that rendering would now differ.
+if systemctl is-active --quiet "$FACTORY_DNS_UNIT"; then
+    rendered="$(mktemp)"
+    "$FACTORY_DIR/factory/vm/factory-dns-config" "$rendered"
+    if ! cmp -s "$rendered" "$FACTORY_DNS_CONF"; then
+        restart[$FACTORY_DNS_UNIT]=1
+        changed "$FACTORY_DNS_UNIT: configuration changed"
+    fi
+    rm -f "$rendered"
+fi
+
 for unit in "${!restart[@]}"; do
+    [[ -z "${started[$unit]:-}" ]] || continue
+    [[ "$(systemctl show -P LoadState "$unit")" == loaded ]] || continue
     systemctl try-restart "$unit"
     echo "restarted $unit if it was running"
 done

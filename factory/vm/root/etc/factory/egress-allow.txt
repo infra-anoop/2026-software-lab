@@ -1,0 +1,17 @@
+# Names factory-agent may reach, over HTTPS only (decision 46): one domain per line, covering its
+# subdomains. factory-dns.service answers only these; restarting it (provision does) applies a change.
+# Each group cites the vendor page it comes from. Package registries are added when a role needs them.
+
+# Copilot CLI on an individual plan. GitHub, "Copilot allowlist reference":
+# https://docs.github.com/en/enterprise-cloud@latest/copilot/reference/copilot-allowlist-reference
+# Authentication and user management (github.com/login, api.github.com/user, api.github.com/copilot_internal).
+github.com
+api.github.com
+# API service for Copilot suggestions (*.githubcopilot.com, including *.individual.githubcopilot.com).
+githubcopilot.com
+copilot-proxy.githubusercontent.com
+origin-tracker.githubusercontent.com
+# Copilot client telemetry, analytics telemetry and client experimentation.
+copilot-telemetry.githubusercontent.com
+collector.github.com
+default.exp-tas.com

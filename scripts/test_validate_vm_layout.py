@@ -32,7 +32,7 @@ def vm(tmp_path: Path) -> Path:
     (vm_dir / "provision.d").mkdir()
     for step in vvl.PROVISION_STEPS:
         (vm_dir / "provision.d" / step).write_text("#!/usr/bin/env bash\n")
-    (vm_dir / "provision.d/20-os-layer.sh").write_text("apt-get install -y polkitd\n")
+    (vm_dir / "provision.d/30-os-layer.sh").write_text("apt-get install -y polkitd\n")
     (vm_dir / "packages.txt").write_text("# why\npolkitd\n")
     return vm_dir
 
@@ -54,6 +54,7 @@ def test_minimal_layout_passes(vm: Path) -> None:
         "root/etc/nix/registry.json",
         "root/etc/tmpfiles.d/factory",
         "root/etc/factory/project.env",
+        "root/etc/nftables.d/egress.conf",
     ],
 )
 def test_misplaced_file_fails(vm: Path, rel: str) -> None:
@@ -107,3 +108,24 @@ def test_package_install_outside_packages_step_fails(vm: Path) -> None:
 def test_missing_root_fails(vm: Path) -> None:
     shutil.rmtree(vm / "root")
     assert any("root is missing" in e for e in vvl.validate(vm))
+
+
+def test_install_section_only_in_plain_units(vm: Path) -> None:
+    units = vm / "root/etc/systemd/system"
+    (units / "factory-dns.service").write_text("[Service]\nExecStart=/bin/true\n\n[Install]\nWantedBy=multi-user.target\n")
+    assert vvl.validate(vm) == []
+    (units / "factory-agent@.service").write_text("[Install]\nWantedBy=multi-user.target\n")
+    os.remove(units / "factory-agent@.service.d" / vvl.PLACEHOLDER)
+    (units / "factory-agent@.service.d/egress.conf").write_text("[Install]\nWantedBy=multi-user.target\n")
+    errors = vvl.validate(vm)
+    assert len(errors) == 2
+    assert any("template" in e for e in errors) and any("drop-in" in e for e in errors)
+
+
+def test_allow_list_format(vm: Path) -> None:
+    allow = vm / "root" / vvl.EGRESS_ALLOW
+    allow.parent.mkdir(parents=True)
+    allow.write_text("# Copilot\ngithub.com\n\napi.github.com\n")
+    assert vvl.validate(vm) == []
+    allow.write_text("# Copilot\nhttps://github.com\n*.githubcopilot.com\nGitHub.com\n")
+    assert len([e for e in vvl.validate(vm) if "egress-allow.txt" in e]) == 3
