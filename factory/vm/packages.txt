@@ -1,3 +1,8 @@
 # Distribution packages provision installs (decision 48): one name per line, after a comment saying why.
 # systemd asks polkitd before letting a user other than root manage a unit (agent-launch as factory-worker).
 polkitd
+# factory-dns.service: the DNS filter of factory-agent's egress fence, which adds answers to nftables sets
+# (decision 46; Ubuntu 24.04's build has nftset).
+dnsmasq-base
+# factory-egress.service loads the egress fence's table with nft (decision 46).
+nftables

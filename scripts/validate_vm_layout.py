@@ -9,7 +9,10 @@
   and is not a symlink;
 - factory/vm/provision.d/ holds exactly the fixed list of steps;
 - packages.txt holds only package names and comments, and no other file under factory/vm installs
-  distribution packages.
+  distribution packages;
+- only non-template unit files have an [Install] section (provision enables those units, since the tree
+  holds no symlinks);
+- the egress allow list holds only domain names, comments and blank lines.
 """
 from __future__ import annotations
 
@@ -32,17 +35,22 @@ ROOT_ALLOWED: tuple[tuple[str, str, str], ...] = (
     (r"etc/nix", r"nix\.conf", "Nix daemon settings"),
     (r"etc/sysctl\.d", r"[^/]+\.conf", "kernel settings"),
     (r"etc/factory", r"[^/]+", "factory-owned config files"),
-    (r"etc/nftables\.d", r"[^/]+", "firewall rules (reserved for step 4.5b)"),
+    (r"etc/nftables\.d", r"[^/]+\.nft", "firewall rules"),
 )
 # Written on the VM by another script, so the tree must not own them.
 ROOT_RESERVED = frozenset({"etc/factory/project.env"})  # vm/bootstrap
-PROVISION_STEPS = ("10-nix.sh", "20-os-layer.sh", "30-repo.sh", "40-devshell.sh", "50-spec-kit.sh")
+# 20-repo.sh comes before 30-os-layer.sh because units run scripts from the checkout in /opt/factory.
+PROVISION_STEPS = ("10-nix.sh", "20-repo.sh", "30-os-layer.sh", "40-devshell.sh", "50-spec-kit.sh")
 # The only step that may install distribution packages, from packages.txt.
-PACKAGE_STEP = "provision.d/20-os-layer.sh"
+PACKAGE_STEP = "provision.d/30-os-layer.sh"
+# One domain per line (a domain covers its subdomains), read by factory/vm/factory-dns-config.
+EGRESS_ALLOW = "etc/factory/egress-allow.txt"
 
 PLACEHOLDER = ".gitkeep"  # keeps an empty directory in git; not installed (lib.sh TREE_PLACEHOLDER)
 SAFE_NAME = re.compile(r"[A-Za-z0-9@._+:-]+")
 PACKAGE_NAME = re.compile(r"[a-z0-9][a-z0-9+.-]+")
+DOMAIN = re.compile(r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")  # lib.sh DOMAIN_RE
+INSTALL_SECTION = re.compile(r"^\[Install\]", re.MULTILINE)
 PACKAGE_INSTALL = re.compile(r"\b(apt-get|apt|aptitude|snap)\s+(\S+\s+)*install\b|\bdpkg\s+(-i|--install)\b")
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -129,8 +137,34 @@ def check_packages(vm_dir: Path) -> list[str]:
     return errors
 
 
+def check_units(vm_dir: Path) -> list[str]:
+    units = vm_dir / "root" / "etc" / "systemd" / "system"
+    errors: list[str] = []
+    for path in sorted(units.rglob("*")) if units.is_dir() else []:
+        if not path.is_file() or path.is_symlink() or not INSTALL_SECTION.search(path.read_text()):
+            continue
+        rel = path.relative_to(vm_dir).as_posix()
+        if path.parent != units:
+            errors.append(f"factory/vm/{rel}: [Install] in a drop-in is ignored by systemctl enable")
+        elif "@." in path.name:
+            errors.append(f"factory/vm/{rel}: a template's [Install] section is not enabled by provision")
+    return errors
+
+
+def check_allow_list(vm_dir: Path) -> list[str]:
+    path = vm_dir / "root" / EGRESS_ALLOW
+    if not path.is_file():
+        return []
+    errors: list[str] = []
+    for n, line in enumerate(path.read_text().splitlines(), start=1):
+        if line and not (line.startswith("#") or DOMAIN.fullmatch(line)):
+            errors.append(f"factory/vm/root/{EGRESS_ALLOW}:{n}: not a domain name, a comment or blank: {line!r}")
+    return errors
+
+
 def validate(vm_dir: Path) -> list[str]:
-    return check_root(vm_dir) + check_steps(vm_dir) + check_packages(vm_dir)
+    return (check_root(vm_dir) + check_steps(vm_dir) + check_packages(vm_dir) + check_units(vm_dir)
+            + check_allow_list(vm_dir))
 
 
 def main(argv: list[str] | None = None) -> int:

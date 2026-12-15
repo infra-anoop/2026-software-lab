@@ -21,6 +21,7 @@ token_file="$creds/$TOKEN_CREDENTIAL"
 prompt_file="$creds/$PROMPT_CREDENTIAL"
 [[ -s "$token_file" && -s "$prompt_file" ]] \
     || refuse "the $TOKEN_CREDENTIAL and $PROMPT_CREDENTIAL credentials are missing; start runs with agent-launch"
+[[ -r "$DEVSHELL_ENV" ]] || refuse "$DEVSHELL_ENV is missing; run provision"
 token=""
 IFS= read -r token < "$token_file" || [[ -n "$token" ]] || refuse "cannot read the $TOKEN_CREDENTIAL credential"
 
@@ -30,10 +31,16 @@ mkdir -p "$HOME/work"
 work="$HOME/work/$run_id"
 mkdir "$work" 2>/dev/null || refuse "$work already exists"
 cd "$work"
-say "run $run_id in $work, Copilot CLI from the dev shell of $FACTORY_DIR"
+say "run $run_id in $work, Copilot CLI from the dev shell environment $DEVSHELL_ENV"
 
+# factory-agent may not use the Nix daemon (nix.conf allowed-users), so the dev shell comes from the
+# environment provision wrote. Sourcing it under set -u would fail; its shellHook banner is discarded.
+export PATH="/usr/local/bin:/usr/bin:/bin"
+set +euo pipefail
+# shellcheck source=/dev/null
+source "$DEVSHELL_ENV" > /dev/null 2>&1 < /dev/null
+export PATH="$TOOLS_BIN:$PATH"
 export COPILOT_GITHUB_TOKEN="$token" COPILOT_AUTO_UPDATE=false
 unset token
-export PATH="$NIX_BIN:/usr/local/bin:/usr/bin:/bin"
-exec nix develop "$FACTORY_DIR" --command copilot --allow-all --no-ask-user --no-auto-update --no-color \
+exec copilot --allow-all --no-ask-user --no-auto-update --no-color \
     --secret-env-vars="$COPILOT_TOKEN_KEY" < "$prompt_file"

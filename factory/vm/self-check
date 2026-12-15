@@ -21,11 +21,21 @@ else fail "nix $pinned (nix.version)" "found '${found:-none}'"; fi
 if systemctl is-active --quiet nix-daemon.socket; then pass "nix-daemon.socket active"
 else fail "nix-daemon.socket active"; fi
 
-features="$(as_user factory-agent nix config show experimental-features 2>&1 || true)"
+features="$(as_user factory-worker nix config show experimental-features 2>&1 || true)"
 if [[ " $features " == *" nix-command "* && " $features " == *" flakes "* ]]; then
-    pass "nix-command and flakes enabled (as factory-agent)"
+    pass "nix-command and flakes enabled (as factory-worker)"
 else
-    fail "nix-command and flakes enabled (as factory-agent)" "got '$features'"
+    fail "nix-command and flakes enabled (as factory-worker)" "got '$features'"
+fi
+
+agent_store="$(as_user factory-agent nix store info --store daemon 2>&1 || echo "exit $?")"
+worker_store="$(as_user factory-worker nix store info --store daemon 2>&1 || echo "exit $?")"
+if [[ "$worker_store" == *"exit "* ]]; then
+    fail "factory-agent is refused by the Nix daemon, factory-worker is not" "factory-worker: $(tail -n 1 <<< "$worker_store")"
+elif [[ "$agent_store" != *"exit "* ]]; then
+    fail "factory-agent is refused by the Nix daemon, factory-worker is not" "factory-agent connected"
+else
+    pass "factory-agent is refused by the Nix daemon, factory-worker is not (nix.conf allowed-users)"
 fi
 
 # Users
@@ -121,16 +131,28 @@ origin="$(git -C "$FACTORY_DIR" remote get-url origin 2>/dev/null || echo none)"
 if [[ "$origin" == "$FACTORY_URL" ]]; then pass "$FACTORY_DIR origin is $FACTORY_URL (no credentials)"
 else fail "$FACTORY_DIR origin is $FACTORY_URL (no credentials)" "found '$origin'"; fi
 
-for user in "${FACTORY_USERS[@]}"; do
-    writable="$(as_user "$user" find "$FACTORY_DIR" -writable -print -quit 2>&1 || echo "find failed")"
-    if [[ -d "$FACTORY_DIR" && -z "$writable" ]]; then pass "$FACTORY_DIR not writable by $user"
-    else fail "$FACTORY_DIR not writable by $user" "'${writable:-missing}'"; fi
+for dir in "$FACTORY_DIR" "$TOOLS_DIR"; do
+    for user in "${FACTORY_USERS[@]}"; do
+        writable="$(as_user "$user" find "$dir" -writable -print -quit 2>&1 || echo "find failed")"
+        if [[ -d "$dir" && -z "$writable" ]]; then pass "$dir not writable by $user"
+        else fail "$dir not writable by $user" "'${writable:-missing}'"; fi
+    done
 done
 
 # Dev shell
 target="$(readlink -f "$DEVSHELL_PROFILE" 2>/dev/null || true)"
 if [[ "$target" == /nix/store/* && -e "$target" ]]; then pass "dev shell GC root $DEVSHELL_PROFILE"
 else fail "dev shell GC root $DEVSHELL_PROFILE"; fi
+
+env_now="$("$NIX_BIN/nix" print-dev-env "$DEVSHELL_PROFILE" 2>/dev/null | sha256sum || true)"
+env_file="$(sha256sum < "$DEVSHELL_ENV" 2>/dev/null || true)"
+found="$(stat -c '%U:%G %a' "$DEVSHELL_ENV" 2>/dev/null || echo missing)"
+if [[ "$found" == "root:root 644" && -n "$env_file" && "$env_file" == "$env_now" ]]; then
+    pass "$DEVSHELL_ENV matches the dev shell GC root, root:root 0644"
+else
+    [[ "$env_file" == "$env_now" ]] || found="$found, content differs"
+    fail "$DEVSHELL_ENV matches the dev shell GC root, root:root 0644" "found $found"
+fi
 
 for tool in uv infisical; do
     out="$(devshell_run factory-agent "$tool" --version 2>&1 | grep -E "^$tool (version )?[0-9]" | tail -n 1 || true)"
@@ -231,6 +253,70 @@ done
 systemctl stop "$AGENT_UNIT@Not_A_Run_ID.service" "$AGENT_UNIT@$probe_id-run.service" "$probe_unit" 2>/dev/null || true
 systemctl reset-failed "$AGENT_UNIT@Not_A_Run_ID.service" "$AGENT_UNIT@$probe_id-run.service" "$probe_unit" 2>/dev/null || true
 rm -f "$RUNS_DIR/Not_A_Run_ID.log" "$RUNS_DIR/$probe_id-run.log" "$RUNS_DIR/$probe_id.log"
+
+# Egress fence (decision 46). Nothing here starts Copilot.
+for unit in "$EGRESS_UNIT" "$FACTORY_DNS_UNIT"; do
+    state="$(systemctl is-enabled "$unit" 2>&1 || true)/$(systemctl is-active "$unit" 2>&1 || true)"
+    if [[ "$state" == enabled/active ]]; then pass "$unit enabled and active"
+    else fail "$unit enabled and active" "found $state"; fi
+done
+
+table="$(nft list table "${EGRESS_TABLE[@]}" 2>&1 || true)"
+if [[ "$table" == *"set allow4"* && "$table" == *"set allow6"* && "$table" == *"chain dns"* \
+    && "$table" == *"chain output"* && "$table" == *"skuid"* ]]; then
+    pass "nftables table ${EGRESS_TABLE[*]} loaded (allow4, allow6, dns and output chains)"
+else
+    fail "nftables table ${EGRESS_TABLE[*]} loaded (allow4, allow6, dns and output chains)" "$(head -n 1 <<< "$table")"
+fi
+
+rendered="$(mktemp)"
+if "$vm_dir/factory-dns-config" "$rendered" 2>/dev/null && cmp -s "$rendered" "$FACTORY_DNS_CONF"; then
+    pass "$FACTORY_DNS_UNIT runs the configuration rendered from $EGRESS_ALLOW"
+else
+    fail "$FACTORY_DNS_UNIT runs the configuration rendered from $EGRESS_ALLOW" "drift: differs; run provision"
+fi
+rm -f "$rendered"
+
+deps="$(systemctl show -p Requires -p After "$AGENT_UNIT@$probe_id.service" 2>/dev/null | tr '\n' ' ')"
+if [[ "$deps" =~ Requires=.*$EGRESS_UNIT && "$deps" =~ Requires=.*$FACTORY_DNS_UNIT \
+    && "$deps" =~ After=.*$EGRESS_UNIT && "$deps" =~ After=.*$FACTORY_DNS_UNIT ]]; then
+    pass "$AGENT_UNIT@.service requires and follows $EGRESS_UNIT and $FACTORY_DNS_UNIT"
+else
+    fail "$AGENT_UNIT@.service requires and follows $EGRESS_UNIT and $FACTORY_DNS_UNIT" "found '$deps'"
+fi
+
+off_list=example.com on_list=api.github.com off_addr=1.1.1.1
+https_code() { as_user "$1" curl -s -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 15 "$2" 2>/dev/null || true; }
+
+if as_user factory-agent getent ahostsv4 "$off_list" >/dev/null 2>&1; then
+    fail "factory-agent cannot resolve $off_list (off the allow list)"
+else
+    pass "factory-agent cannot resolve $off_list (off the allow list)"
+fi
+
+addr="$(as_user factory-agent getent ahostsv4 "$on_list" 2>/dev/null | awk 'NR == 1 { print $1 }' || true)"
+if [[ -z "$addr" ]]; then
+    fail "factory-agent resolves $on_list and its address is in allow4" "no answer"
+elif ! nft get element "${EGRESS_TABLE[@]}" allow4 "{ $addr }" >/dev/null 2>&1; then
+    fail "factory-agent resolves $on_list and its address is in allow4" "$addr is not in allow4"
+else
+    pass "factory-agent resolves $on_list and its address is in allow4 ($addr)"
+fi
+
+code="$(https_code factory-agent "https://$on_list/")"
+if [[ "$code" =~ ^[1-5][0-9][0-9]$ ]]; then pass "factory-agent connects to https://$on_list (HTTP $code)"
+else fail "factory-agent connects to https://$on_list" "HTTP ${code:-none}"; fi
+
+code="$(https_code factory-agent "https://$off_addr/")"
+if [[ "$code" =~ ^[1-5][0-9][0-9]$ ]]; then fail "factory-agent cannot reach https://$off_addr (not in the sets)" "HTTP $code"
+else pass "factory-agent cannot reach https://$off_addr (not in the sets)"; fi
+
+code="$(https_code factory-worker "https://$off_list/")"
+if as_user factory-worker getent ahostsv4 "$off_list" >/dev/null 2>&1 && [[ "$code" =~ ^[1-5][0-9][0-9]$ ]]; then
+    pass "factory-worker is not fenced (resolves and connects to https://$off_list, HTTP $code)"
+else
+    fail "factory-worker is not fenced (resolves and connects to https://$off_list)" "HTTP ${code:-none}"
+fi
 
 # Identity (bootstrap)
 if [[ ! -e "$PROJECT_ENV" ]]; then

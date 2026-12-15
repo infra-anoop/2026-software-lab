@@ -1,0 +1,20 @@
+# Loads factory-agent's egress fence, the factory_egress nftables table (decision 46), before the
+# network comes up. Agent units require it (factory-agent@.service.d/egress.conf). Stopping it leaves
+# the table loaded. Installed and enabled by factory/vm/provision.
+
+[Unit]
+Description=Factory egress fence for factory-agent
+DefaultDependencies=no
+Wants=network-pre.target
+After=local-fs.target systemd-sysusers.service nftables.service
+Before=network-pre.target network-online.target factory-dns.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/factory-egress.nft
+ExecReload=/usr/sbin/nft -f /etc/nftables.d/factory-egress.nft
+
+[Install]
+WantedBy=multi-user.target
