@@ -226,6 +226,17 @@ else
     fail "$AGENT_UNIT@.service: Slice=$agent_slice, RuntimeMaxSec=4h (limits.conf)" "found '$props'"
 fi
 
+# Copilot telemetry (decision 28, S4-19)
+telemetry_dir=/var/lib/factory-telemetry
+env_now=" $(systemctl show -P Environment "$probe_unit" 2>&1) "
+name="$AGENT_UNIT@.service: Copilot telemetry to $telemetry_dir/<run-id>.jsonl, content capture off (telemetry.conf)"
+absent=()
+for want in "COPILOT_OTEL_FILE_EXPORTER_PATH=$telemetry_dir/$probe_id.jsonl" \
+    OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=NO_CONTENT "OTEL_RESOURCE_ATTRIBUTES=factory.run_id=$probe_id"; do
+    [[ "$env_now" == *" $want "* ]] || absent+=("$want")
+done
+if [[ ${#absent[@]} == 0 ]]; then pass "$name"; else fail "$name" "missing ${absent[*]}"; fi
+
 for spec in "$LAUNCH_DIR factory-worker:factory-worker 700" "$RUNS_DIR root:factory-worker 2750"; do
     read -r dir want_owner want_mode <<< "$spec"
     found="$(stat -c '%U:%G %a' "$dir" 2>/dev/null || echo missing)"
@@ -239,6 +250,23 @@ for spec in "$LAUNCH_DIR factory-worker:factory-worker 700" "$RUNS_DIR root:fact
         pass "factory-agent cannot read $dir"
     fi
 done
+
+found="$(stat -c '%U:%G %a' "$telemetry_dir" 2>/dev/null || echo missing)"
+if [[ "$found" == "factory-agent:factory-worker 2750" ]]; then pass "$telemetry_dir owned by factory-agent:factory-worker, mode 2750"
+else fail "$telemetry_dir owned by factory-agent:factory-worker, mode 2750" "found '$found'"; fi
+
+# Copilot inherits agent-run's umask 077; the directory's default ACL makes its file 0640 instead.
+acl_probe="$telemetry_dir/$probe_id.jsonl"
+name="a file factory-agent creates in $telemetry_dir under umask 077 is 0640 and readable by factory-worker"
+rm -f "$acl_probe"
+as_user factory-agent bash -c "umask 077 && : > $acl_probe" 2>/dev/null || true
+found="$(stat -c '%U:%G %a' "$acl_probe" 2>/dev/null || echo missing)"
+if [[ "$found" == "factory-agent:factory-worker 640" ]] && as_user factory-worker test -r "$acl_probe" 2>/dev/null; then
+    pass "$name"
+else
+    fail "$name" "found '$found'"
+fi
+rm -f "$acl_probe"
 
 as_worker() { as_user factory-worker "$@" 2>&1; }
 refused() { [[ "$1" == *"Access denied"* || "$1" == *"nteractive authentication required"* ]]; }

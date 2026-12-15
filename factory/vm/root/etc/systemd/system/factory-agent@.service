@@ -3,7 +3,8 @@
 # reset these units and nothing else (/etc/polkit-1/rules.d/10-factory-agent.rules).
 # Installed by factory/vm/provision. Drop-ins in factory-agent@.service.d/, kept in
 # factory/vm/root/etc/systemd/system/factory-agent@.service.d/: egress.conf, the egress fence (step 4.5);
-# limits.conf, factory_agents.slice and a wall-clock limit (step 4.6); Copilot telemetry follows (step 4.8).
+# limits.conf, factory_agents.slice and a wall-clock limit (step 4.6); telemetry.conf, Copilot's
+# OpenTelemetry file per run (step 4.8).
 
 [Unit]
 Description=Factory agent run %i
