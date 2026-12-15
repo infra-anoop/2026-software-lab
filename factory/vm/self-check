@@ -34,6 +34,10 @@ for user in "${FACTORY_USERS[@]}"; do
     if [[ "$(user_home "$user")" == "$home" ]]; then pass "$user exists with home $home"
     else fail "$user exists with home $home"; fi
 
+    shell="$(getent passwd "$user" | cut -d: -f7)"
+    if [[ "$shell" == /bin/bash ]]; then pass "$user login shell /bin/bash"
+    else fail "$user login shell /bin/bash" "found '${shell:-none}'"; fi
+
     mode="$(stat -c '%U %a' "$home" 2>/dev/null || echo missing)"
     if [[ "$mode" == "$user 700" ]]; then pass "$user home owned by $user, mode 0700"
     else fail "$user home owned by $user, mode 0700" "found '$mode'"; fi
@@ -41,12 +45,16 @@ for user in "${FACTORY_USERS[@]}"; do
     if [[ "$(getent shadow "$user" | cut -d: -f2)" =~ ^[!*]+$ ]]; then pass "$user has no password"
     else fail "$user has no password"; fi
 
-    rights="$(sudo -n -l -U "$user" 2>&1 || true)"
-    if [[ "$rights" == *"is not allowed to run sudo"* && " $(id -nG "$user" 2>/dev/null) " != *" sudo "* ]]; then
-        pass "$user has no sudo"
+    groups=" $(id -nG "$user" 2>/dev/null) "
+    if [[ "$groups" != *" sudo "* && "$groups" != *" admin "* && "$groups" != *" wheel "* ]]; then
+        pass "$user is in no admin group (sudo, admin, wheel)"
     else
-        fail "$user has no sudo"
+        fail "$user is in no admin group (sudo, admin, wheel)" "groups:$groups"
     fi
+
+    rights="$(sudo -n -l -U "$user" 2>&1 || true)"
+    if [[ "$rights" == *"is not allowed to run sudo"* ]]; then pass "$user has no sudo"
+    else fail "$user has no sudo"; fi
 done
 
 for pair in "factory-agent factory-worker" "factory-worker factory-agent"; do
@@ -60,6 +68,41 @@ for pair in "factory-agent factory-worker" "factory-worker factory-agent"; do
         pass "$reader cannot read $other"
     fi
 done
+
+# OS layer drift (decision 48): the VM against factory/vm/root/ and packages.txt
+mapfile -t tree < <(tree_files)
+declare -A in_tree=()
+for dst in "${tree[@]}"; do
+    in_tree[$dst]=1
+    name="$dst matches factory/vm/root$dst, root:root 0644"
+    found="$(stat -c '%U:%G %a' "$dst" 2>/dev/null || echo missing)"
+    if [[ "$found" != "root:root 644" ]]; then fail "$name" "drift: found $found"
+    elif ! cmp -s "$OS_TREE$dst" "$dst"; then fail "$name" "drift: content differs"
+    else pass "$name"; fi
+done
+
+absent=()
+while read -r dir; do
+    [[ -d "$dir" ]] || absent+=("$dir")
+done < <(tree_dirs)
+if [[ ${#absent[@]} == 0 ]]; then pass "every directory in factory/vm/root exists"
+else fail "every directory in factory/vm/root exists" "drift: missing ${absent[*]}"; fi
+
+if [[ ! -f "$OS_MANIFEST" ]]; then
+    fail "no file in $OS_MANIFEST that factory/vm/root no longer has" "drift: $OS_MANIFEST is missing; run provision"
+else
+    stale=()
+    while read -r dst; do
+        [[ -z "$dst" || -n "${in_tree[$dst]:-}" ]] || stale+=("$dst")
+    done < "$OS_MANIFEST"
+    if [[ ${#stale[@]} == 0 ]]; then pass "no file in $OS_MANIFEST that factory/vm/root no longer has"
+    else fail "no file in $OS_MANIFEST that factory/vm/root no longer has" "drift: ${stale[*]}"; fi
+fi
+
+while read -r pkg; do
+    if package_installed "$pkg"; then pass "package $pkg installed (packages.txt)"
+    else fail "package $pkg installed (packages.txt)" "drift: not installed"; fi
+done < <(os_packages)
 
 # /opt/factory
 repo="$(cd "$vm_dir/../.." && pwd)"
@@ -123,15 +166,6 @@ if (( ${polkit_major:-0} >= 106 )) && [[ -d /etc/polkit-1/rules.d ]]; then
 else
     fail "polkitd 106 or later reads JavaScript rules from /etc/polkit-1/rules.d" "found '${polkit_version:-none}'"
 fi
-
-for pair in "${AGENT_FILES[@]}"; do
-    read -r src dst <<< "$pair"
-    if cmp -s "$vm_dir/$src" "$dst" && [[ "$(stat -c '%U %a' "$dst")" == "root 644" ]]; then
-        pass "$dst installed from factory/vm/$src"
-    else
-        fail "$dst installed from factory/vm/$src"
-    fi
-done
 
 probe_id="self-check-$$"
 probe_unit="$AGENT_UNIT@$probe_id.service"

@@ -2,8 +2,8 @@
 # Started only by factory/vm/agent-launch as factory-worker, which polkit allows to start, stop and
 # reset these units and nothing else (/etc/polkit-1/rules.d/10-factory-agent.rules).
 # Installed by factory/vm/provision. Later steps add drop-ins in factory-agent@.service.d/, kept in
-# factory/vm/systemd/factory-agent@.service.d/: resource limits (step 4.6), the egress fence (step 4.5)
-# and Copilot telemetry (step 4.8).
+# factory/vm/root/etc/systemd/system/factory-agent@.service.d/: resource limits (step 4.6), the egress
+# fence (step 4.5) and Copilot telemetry (step 4.8).
 
 [Unit]
 Description=Factory agent run %i

@@ -30,15 +30,14 @@ RUNS_DIR=/var/log/factory-runs
 TOKEN_CREDENTIAL=copilot-github-token
 PROMPT_CREDENTIAL=prompt
 PROBE_UNIT=factory-polkit-probe.service
-# "<file under factory/vm> <installed path>", installed by provision.d/60-agent-unit.sh.
-AGENT_FILES=(
-    "systemd/factory-agent@.service /etc/systemd/system/factory-agent@.service"
-    "systemd/$PROBE_UNIT /etc/systemd/system/$PROBE_UNIT"
-    "polkit/10-factory-agent.rules /etc/polkit-1/rules.d/10-factory-agent.rules"
-    "tmpfiles/factory.conf /etc/tmpfiles.d/factory.conf"
-)
-AGENT_DROPIN_SRC=systemd/factory-agent@.service.d
-AGENT_DROPIN_DIR=/etc/systemd/system/factory-agent@.service.d
+
+# The OS layer (decision 48), applied by provision.d/20-os-layer.sh: root/ mirrors the target paths, and
+# the manifest lists the files it installed, so files later dropped from root/ are removed.
+OS_TREE="$VM_DIR/root"
+OS_PACKAGES="$VM_DIR/packages.txt"
+OS_MANIFEST=/var/lib/factory/os-layer.manifest
+# Keeps an otherwise empty directory of root/ in git; its directory is created, the file is not installed.
+TREE_PLACEHOLDER=.gitkeep
 
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -79,6 +78,25 @@ nix_version() {
 
 user_home() {
     getent passwd "$1" | cut -d: -f6
+}
+
+# Target paths of the files in root/, one per line, sorted.
+tree_files() {
+    (cd "$OS_TREE" && find . -type f ! -name "$TREE_PLACEHOLDER" -printf '/%P\n') | LC_ALL=C sort
+}
+
+# Target paths of the directories in root/, parents first.
+tree_dirs() {
+    (cd "$OS_TREE" && find . -mindepth 1 -type d -printf '/%P\n') | LC_ALL=C sort
+}
+
+# Package names in packages.txt, one per line.
+os_packages() {
+    sed -e 's/#.*//' -e 's/[[:space:]]//g' "$OS_PACKAGES" | grep -v '^$' || true
+}
+
+package_installed() {
+    [[ "$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null || true)" == "install ok installed" ]]
 }
 
 # Run a command as a factory user with a clean environment, from that user's home. Root switches with
