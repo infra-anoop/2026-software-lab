@@ -56,6 +56,24 @@ jobs:
       - name: Validate secrets schema
         run: uv run scripts/validate_secrets_schema.py
 
+      - name: Validate factory VM layout (decision 48)
+        run: uv run scripts/validate_vm_layout.py
+
+      - name: Shellcheck (factory VM scripts)
+        working-directory: factory/vm
+        run: |
+          set -euo pipefail
+          files=()
+          while read -r f; do
+            case "$f" in
+              root/*) ;;
+              *.sh) files+=("$f") ;;
+              *) if head -n 1 "$f" | grep -qE '^#!.*\b(ba)?sh\b'; then files+=("$f"); fi ;;
+            esac
+          done < <(git ls-files)
+          echo "shellcheck ${files[*]}"
+          shellcheck "${files[@]}"
+
       - name: Supabase DDL dry-run (smart-writer)
         run: uv run scripts/apply_supabase_ddl.py --app smart-writer --dry-run
 

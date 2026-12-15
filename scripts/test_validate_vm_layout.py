@@ -1,0 +1,109 @@
+"""Unit tests for scripts/validate_vm_layout.py (decision 48)."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+_SCRIPTS = Path(__file__).resolve().parent
+if str(_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS))
+
+import validate_vm_layout as vvl  # noqa: E402
+
+
+@pytest.fixture
+def vm(tmp_path: Path) -> Path:
+    vm_dir = tmp_path / "vm"
+    for rel in (
+        "root/etc/systemd/system/factory-agent@.service",
+        "root/etc/sysusers.d/factory.conf",
+        "root/etc/nix/nix.conf",
+    ):
+        (vm_dir / rel).parent.mkdir(parents=True, exist_ok=True)
+        (vm_dir / rel).write_text("x\n")
+    dropins = vm_dir / "root/etc/systemd/system/factory-agent@.service.d"
+    dropins.mkdir()
+    (dropins / vvl.PLACEHOLDER).write_text("")
+    (vm_dir / "provision.d").mkdir()
+    for step in vvl.PROVISION_STEPS:
+        (vm_dir / "provision.d" / step).write_text("#!/usr/bin/env bash\n")
+    (vm_dir / "provision.d/20-os-layer.sh").write_text("apt-get install -y polkitd\n")
+    (vm_dir / "packages.txt").write_text("# why\npolkitd\n")
+    return vm_dir
+
+
+def test_repo_layout_passes() -> None:
+    assert vvl.validate(vvl.DEFAULT_VM_DIR) == []
+
+
+def test_minimal_layout_passes(vm: Path) -> None:
+    assert vvl.validate(vm) == []
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "root/etc/profile.d/x.sh",
+        "root/usr/local/bin/tool",
+        "root/etc/systemd/system/multi-user.target.wants/x.conf",
+        "root/etc/nix/registry.json",
+        "root/etc/tmpfiles.d/factory",
+        "root/etc/factory/project.env",
+    ],
+)
+def test_misplaced_file_fails(vm: Path, rel: str) -> None:
+    (vm / rel).parent.mkdir(parents=True, exist_ok=True)
+    (vm / rel).write_text("x\n")
+    errors = vvl.validate(vm)
+    assert len(errors) == 1 and rel in errors[0]
+
+
+def test_dropin_and_reserved_paths_pass(vm: Path) -> None:
+    os.remove(vm / "root/etc/systemd/system/factory-agent@.service.d" / vvl.PLACEHOLDER)
+    (vm / "root/etc/systemd/system/factory-agent@.service.d/50-limits.conf").write_text("x\n")
+    (vm / "root/etc/nftables.d").mkdir()
+    (vm / "root/etc/nftables.d/egress.nft").write_text("x\n")
+    assert vvl.validate(vm) == []
+
+
+def test_executable_fails(vm: Path) -> None:
+    os.chmod(vm / "root/etc/nix/nix.conf", 0o755)
+    assert any("executable" in e for e in vvl.validate(vm))
+
+
+def test_symlink_fails(vm: Path) -> None:
+    os.symlink("nix.conf", vm / "root/etc/sysusers.d/link.conf")
+    assert any("symlink" in e for e in vvl.validate(vm))
+
+
+def test_placeholder_beside_files_fails(vm: Path) -> None:
+    (vm / "root/etc/systemd/system/factory-agent@.service.d/50-limits.conf").write_text("x\n")
+    assert any("placeholder" in e for e in vvl.validate(vm))
+
+
+def test_extra_and_missing_steps_fail(vm: Path) -> None:
+    (vm / "provision.d/60-extra.sh").write_text("")
+    os.remove(vm / "provision.d/50-spec-kit.sh")
+    errors = vvl.validate(vm)
+    assert any("60-extra.sh" in e for e in errors) and any("50-spec-kit.sh: missing" in e for e in errors)
+
+
+@pytest.mark.parametrize("line", ["polkitd # inline", "", "  nftables", "apt-get install curl", "Foo"])
+def test_bad_packages_line_fails(vm: Path, line: str) -> None:
+    (vm / "packages.txt").write_text(f"# why\n{line}\n")
+    assert any("packages.txt:2" in e for e in vvl.validate(vm))
+
+
+def test_package_install_outside_packages_step_fails(vm: Path) -> None:
+    (vm / "provision.d/30-repo.sh").write_text("DEBIAN_FRONTEND=noninteractive apt-get install -y -q curl\n")
+    assert any("30-repo.sh:1" in e for e in vvl.validate(vm))
+
+
+def test_missing_root_fails(vm: Path) -> None:
+    shutil.rmtree(vm / "root")
+    assert any("root is missing" in e for e in vvl.validate(vm))

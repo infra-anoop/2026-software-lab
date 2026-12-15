@@ -1,0 +1,3 @@
+# Distribution packages provision installs (decision 48): one name per line, after a comment saying why.
+# systemd asks polkitd before letting a user other than root manage a unit (agent-launch as factory-worker).
+polkitd

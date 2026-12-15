@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Multi-user (daemon) Nix at the version pinned in nix.version, with flakes and nix-command.
+# Multi-user (daemon) Nix at the version pinned in nix.version. Its settings, nix-command and flakes
+# included, are in the OS layer (root/etc/nix/nix.conf, provision.d/20-os-layer.sh).
 set -euo pipefail
 # shellcheck source=../lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
@@ -26,32 +27,7 @@ elif [[ "$installed" != "$pinned" ]]; then
     die "nix $installed is installed but nix.version pins $pinned; upgrading an existing Nix is not automated yet"
 fi
 
-conf=/etc/nix/nix.conf
-features=()
-if [[ -f "$conf" ]]; then
-    read -ra features <<< "$(sed -n 's/^[[:space:]]*experimental-features[[:space:]]*=//p' "$conf" | tail -n 1)"
-fi
-has_feature() {
-    local f
-    for f in "${features[@]}"; do [[ "$f" == "$1" ]] && return 0; done
-    return 1
-}
-restart=no
-if ! has_feature nix-command || ! has_feature flakes; then
-    has_feature nix-command || features+=(nix-command)
-    has_feature flakes || features+=(flakes)
-    mkdir -p /etc/nix
-    touch "$conf"
-    sed -i '/^[[:space:]]*experimental-features[[:space:]]*=/d' "$conf"
-    echo "experimental-features = ${features[*]}" >> "$conf"
-    restart=yes
-    changed "enabled nix-command and flakes in $conf"
-fi
-
 if ! systemctl is-enabled --quiet nix-daemon.socket || ! systemctl is-active --quiet nix-daemon.socket; then
     systemctl enable --now nix-daemon.socket
     changed "enabled nix-daemon.socket"
-fi
-if [[ $restart == yes ]] && systemctl is-active --quiet nix-daemon.service; then
-    systemctl restart nix-daemon.service
 fi
