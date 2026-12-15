@@ -33,7 +33,7 @@ Each venue has one job, chosen by how the work starts and how long it must last.
 | Venue | Job | Lifetime | Rule |
 | --- | --- | --- | --- |
 | Codespaces | Interactive work: brainstorming, specify and clarify, estimate review, decisions | While Anoop is present; stops when idle | Nothing delegated runs here; work in it must fit its limits |
-| exe.dev | Batch work: the engine's workers, review loops, implementation and fix loops | Always on; VMs are never paused | Every delegated step executes here |
+| exe.dev | Batch work: the engine's workers, review loops, implementation and fix loops | Always on; exe.dev never pauses a VM on its own | Every delegated step executes here |
 | GitHub Actions | Event work: CI on push and PR, independent PR review | One job per event; up to 6 h per job, well above the 2-hour chunks; free on GitHub-hosted runners for the public lab repo | Jobs are short and stateless; results go back to GitHub |
 | Cursor cloud VMs | Not used |  |  |
 
@@ -65,12 +65,12 @@ Configurable: the factory definition names the interactive venue per project, an
 
 One small control VM plus one VM per active project, all drawing on one 2 vCPU pool. The pool size is the first thing to revisit after real runs.
 
-**What exe.dev gives (verified).** On the Personal plan one pool of 2 to 32 vCPU ($15 to $315 a month) is shared by all the account's VMs. VMs are real KVM machines with root, systemd and a persistent disk, and are never paused. A stopped VM keeps its disk and returns its CPU and memory to the pool. Every command after `ssh exe.dev` is also an API, with `--json` for scripts, and there is a Python SDK.
+**What exe.dev gives (verified).** On the Personal plan one pool of 2 to 32 vCPU ($15 to $315 a month) is shared by all the account's VMs. VMs are real KVM machines with root, systemd and a persistent disk; exe.dev never pauses one on its own. Stopping a VM means pausing it (its memory is saved to disk and its CPU and memory are freed); resume restores it; a power-off from inside the VM does not stop it. Every command after `ssh exe.dev` is also an API, with `--json` for scripts, and there is a Python SDK.
 
 | VM | Holds | Runs |
 | --- | --- | --- |
 | Control VM | The workflow worker (both levels of workflow; deterministic code, no agents); a control-side step worker (GitHub App token minting, decision and status issues, ledger writes, VM start and stop); the status renderer and daily reconciliation on systemd timers; its own Infisical client secret, through which it reads the GitHub App's key from `factory-control` | Always |
-| One VM per active project | The project's devcontainer environment, its checkouts and worktrees, the agent CLIs, tests, the project's step worker, and Copilot's OpenTelemetry file | While the project has batch work; stopped otherwise to free the pool |
+| One VM per active project | The project's devcontainer environment, its checkouts and worktrees, the agent CLIs, tests, the project's step worker, and Copilot's OpenTelemetry file | While the project has batch work; paused otherwise to free the pool |
 
 **Rules for this layout.**
 
@@ -227,7 +227,7 @@ Vendored copies keep their licence and attribution.
 | --- | --- | --- | --- |
 | WorkflowEngine (thin) | start, signal, cancel, list runs and status by search attribute, details link | Temporal | Used by the decision channel, the status renderer and tooling; the workflows call Temporal directly |
 | AgentRunner | lifecycle states, start, progress events, usage snapshots, cancel with acknowledgement, typed result, cleanup guarantee; capability flags: resumable, live usage, headless | Copilot CLI and a stub agent; Cursor CLI after EXP1 (decision 41) | Policy code reads the capability flags, never the vendor |
-| ComputeProvider | create and provision, start, stop, status | exe.dev Python SDK |  |
+| ComputeProvider | create and provision, start, stop, status | exe.dev Python SDK (start and stop are exe.dev's resume and pause) |  |
 | UsageMeter | usage snapshot for a running step, total for a run, daily totals | Copilot's own OpenTelemetry file (decision 28) | Cursor's elapsed-time branch arrives with its adapter |
 | DecisionChannel | open, remind, read answer, close | GitHub issues in the private control repo |  |
 | WorkspaceGit | checkout, diff, commit, checkpoint, changed paths | git on the project VM | Testable without GitHub |

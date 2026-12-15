@@ -36,14 +36,16 @@ The full tree is in Build Plan v1.0, "Folder structure". The Python package foll
 
 ## Infrastructure layers
 
-This is a guide for deciding where infrastructure goes, not a requirement.
+This guides where infrastructure goes; GP18 makes layers 1, 2 and 5 requirements on the schedule below.
 
 - **0. Manual on purpose:** account signups, billing, the root of trust, and creating secret values (Infisical is the only place a human puts a secret, decision 44).
-- **1. Factory estate:** settings of the online services (GitHub, Supabase, Temporal Cloud, Infisical, Railway, Logfire) and long-lived machines such as the control VM, declared in files with a drift check. The tool (OpenTofu or Pulumi) is chosen at Gate A, before step 6 builds the control VM.
+- **1. Factory estate:** settings of the online services (GitHub, Supabase, Temporal Cloud, Infisical, Railway, Logfire) and long-lived machines such as the control VM, declared in files with a drift check. The tool (OpenTofu or Pulumi) is chosen at Gate A, before step 6 builds the control VM. Required from Gate A (GP18).
 - **2. Machine contents:** one mechanism for project VMs and the control VM, assuming only Ubuntu and systemd so it is not tied to one provider (decision 48). System daemons come from the distribution's packages, which carry their security fixes.
 - **3. Toolchain shared with the devcontainer:** the repo's `flake.nix`; Python tools through uv.
 - **4. Database schema:** migrations.
-- **5. Per-machine identity:** `vm/bootstrap`.
+- **5. Per-machine identity:** `vm/bootstrap`; enrolling a VM (minting its client secret and running bootstrap) is scripted by the time the control VM creates project VMs (step 8).
+
+Each gate includes a rebuild drill: a machine is destroyed and recreated from its recipe, and the time and any manual step are recorded.
 
 Project VMs are runtime resources the engine creates and deletes (part 21); only their template (layer 2) is infrastructure code.
 
