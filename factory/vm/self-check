@@ -21,7 +21,9 @@ usage() {
     exit 2
 }
 
-# R9: what an agent run sees from inside its unit (R3, R5), as factory-agent. Prints PASS and FAIL lines.
+# R9: what an agent run sees from inside its unit (R3, R5), as factory-agent. Prints IN_UNIT_LINES PASS
+# and FAIL lines; the full check fails on any other count.
+IN_UNIT_LINES=6
 in_unit_checks() {
     local home="/run/factory-agent/$1" entries name
     entries="$(find "$HOME" -mindepth 1 -maxdepth 1 -printf '%f ' 2>&1 || true)"
@@ -56,10 +58,10 @@ in_unit_checks() {
     else pass "$name"; fi
 }
 
-mode=full
+run_mode=full
 case "${1:-}" in
     "") [[ $# == 0 ]] || usage ;;
-    --provision-only) [[ $# == 1 ]] || usage; mode=provision ;;
+    --provision-only) [[ $# == 1 ]] || usage; run_mode=provision ;;
     --in-unit)
         [[ $# == 2 && "$2" =~ $RUN_ID_RE && "$(id -un)" == factory-agent ]] || usage
         in_unit_checks "$2"
@@ -68,6 +70,18 @@ case "${1:-}" in
     *) usage ;;
 esac
 require_root
+
+# R9: a full run that ends before its last section is a FAIL, so an early exit cannot pass silently.
+probes_done=no
+# shellcheck disable=SC2329 # run by the EXIT trap
+on_exit() {
+    local rc=$?
+    if [[ $run_mode == full && $probes_done == no ]]; then
+        echo "FAIL all probe sections ran: self-check stopped early (exit $rc)"
+        exit 1
+    fi
+}
+trap on_exit EXIT
 
 # Nix
 pinned="$(read_pin "$vm_dir/nix.version")"
@@ -122,9 +136,9 @@ for user in "${FACTORY_USERS[@]}"; do
     if [[ "$shell" == /bin/bash ]]; then pass "$user login shell /bin/bash"
     else fail "$user login shell /bin/bash" "found '${shell:-none}'"; fi
 
-    mode="$(stat -c '%U %a' "$home" 2>/dev/null || echo missing)"
-    if [[ "$mode" == "$user 700" ]]; then pass "$user home owned by $user, mode 0700"
-    else fail "$user home owned by $user, mode 0700" "found '$mode'"; fi
+    home_mode="$(stat -c '%U %a' "$home" 2>/dev/null || echo missing)"
+    if [[ "$home_mode" == "$user 700" ]]; then pass "$user home owned by $user, mode 0700"
+    else fail "$user home owned by $user, mode 0700" "found '$home_mode'"; fi
 
     if [[ "$(getent shadow "$user" | cut -d: -f2)" =~ ^[!*]+$ ]]; then pass "$user has no password"
     else fail "$user has no password"; fi
@@ -373,7 +387,7 @@ not_bootstrapped="NOT BOOTSTRAPPED: run sudo $FACTORY_DIR/factory/vm/bootstrap -
 secret_file=""
 if [[ ! -e "$PROJECT_ENV" ]]; then
     # R9: only provision's own check may pass a VM that has no identity yet.
-    if [[ $mode == provision ]]; then echo "$not_bootstrapped"
+    if [[ $run_mode == provision ]]; then echo "$not_bootstrapped"
     else fail "bootstrapped ($PROJECT_ENV exists)" "$not_bootstrapped"; fi
 else
     absent=()
@@ -416,7 +430,7 @@ fi
 
 # R8, R9: provision's check ends here; the probes below start units, make network calls and write
 # files, so they run only from a direct self-check.
-[[ $mode == full ]] || { [[ $failures == 0 ]]; exit; }
+[[ $run_mode == full ]] || { [[ $failures == 0 ]]; exit; }
 
 # Probes. Nothing here starts Copilot: the agent units started below either have no credentials, so
 # systemd fails them before ExecStart, or run self-check --in-unit in place of agent-run.
@@ -552,6 +566,9 @@ else
         echo "$line"
         [[ "$line" != FAIL* ]] || failures=$((failures + 1))
     done <<< "$lines"
+    count="$(grep -c . <<< "$lines")"
+    if [[ $count == "$IN_UNIT_LINES" ]]; then pass "all $IN_UNIT_LINES in-unit probes reported"
+    else fail "all $IN_UNIT_LINES in-unit probes reported" "$count lines"; fi
 fi
 if [[ $home_left == no ]]; then pass "the per-run home /run/factory-agent/<run-id> is removed when the unit stops (R5)"
 else fail "the per-run home /run/factory-agent/<run-id> is removed when the unit stops (R5)" "/run/factory-agent/$unit_id is left"; fi
@@ -623,4 +640,6 @@ if [[ -n "$secret_file" ]]; then
     esac
 fi
 
+probes_done=yes
+pass "all probe sections ran"
 [[ $failures == 0 ]]

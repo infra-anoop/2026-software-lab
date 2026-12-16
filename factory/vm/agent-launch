@@ -128,7 +128,8 @@ staged=yes
 cat <&7 > "$run_dir/$PROMPT_CREDENTIAL"
 exec 7<&-
 [[ -s "$run_dir/$PROMPT_CREDENTIAL" ]] || die "$prompt_src was empty when copied"
-result="$(worker_identity_test "${settings[@]}" "$COPILOT_TOKEN_KEY" "$run_dir/$TOKEN_CREDENTIAL" || true)"
+# R5: the dev shell and the Infisical CLI run without the run lock (fd 8), so nothing they leave behind holds it.
+result="$(worker_identity_test "${settings[@]}" "$COPILOT_TOKEN_KEY" "$run_dir/$TOKEN_CREDENTIAL" 8>&- || true)"
 if [[ -n "$cancel" ]]; then
     summary "cancelled by SIG$cancel before the unit started, exit $((128 + $(signal_number "$cancel")))"
     exit $((128 + $(signal_number "$cancel")))
@@ -150,7 +151,8 @@ while [[ -z "$cancel" ]]; do
         show_failures=$((show_failures + 1))
         ((show_failures < show_limit)) || break
     fi
-    sleep 1 &
+    # R5: without the run lock (fd 8); after a cancel this sleep outlives the launcher by up to 1 s.
+    sleep 1 8>&- &
     wait $! || true
 done
 
