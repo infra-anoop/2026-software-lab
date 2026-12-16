@@ -1,0 +1,269 @@
+#!/usr/bin/env bash
+# Acceptance run for a provisioned and bootstrapped project VM (decisions 45, 47, 49; GP18): step 4's
+# acceptance and each gate's rebuild drill. Runs unattended and prints one PASS or FAIL line per check
+# (INFO lines are facts, not checks), then a summary line; exits 0 only if nothing failed.
+# Usage: sudo /opt/factory/factory/vm/acceptance
+# Prints only short facts (counts, exit codes, durations, field names), never a file's contents, a token
+# or a secret. Starts five small Copilot runs through agent-launch; their run logs are left in place.
+set -euo pipefail
+
+vm_dir="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+# shellcheck source=lib.sh
+source "$vm_dir/lib.sh"
+
+[[ $# == 0 ]] || { echo "usage: sudo ${0##*/}" >&2; exit 2; }
+require_root
+[[ -f "$PROJECT_ENV" ]] || die "not bootstrapped ($PROJECT_ENV is missing); run sudo $FACTORY_DIR/factory/vm/bootstrap --project <slug> first"
+
+t_start="$SECONDS"
+stamp="$(date +%Y%m%d-%H%M%S)"
+passes=0 failures=0 ai_runs=0
+pass() { echo "PASS $1"; passes=$((passes + 1)); }
+fail() { echo "FAIL $1${2:+: $2}"; failures=$((failures + 1)); }
+info() { echo "INFO $1"; }
+
+work="$(mktemp -d /tmp/factory-acceptance.XXXXXX)"
+chmod 0755 "$work"
+bg_ids=()
+# shellcheck disable=SC2329 # run by the EXIT trap
+cleanup() {
+    local id
+    for id in "${bg_ids[@]}"; do
+        pkill -INT -o -u factory-worker -f "agent-launch --id $id( |$)" 2>/dev/null || true
+    done
+    wait 2>/dev/null || true
+    rm -rf "${work:?}"
+}
+trap cleanup EXIT
+
+# Prompt files are readable by factory-worker; agent-launch copies them into the run's credentials.
+prompt() { printf '%s\n' "$2" > "$work/$1.txt"; chmod 0644 "$work/$1.txt"; echo "$work/$1.txt"; }
+launcher() { echo "$FACTORY_DIR/factory/vm/agent-launch"; }
+logged() { [[ -e "$RUNS_DIR/$1.log" ]]; }
+
+# Runs agent-launch as factory-worker in the foreground; sets launch_rc and launch_line (its last line).
+launch() {
+    local out
+    launch_rc=0
+    out="$(as_user factory-worker "$(launcher)" --id "$1" --prompt-file "$2" 2>&1 < /dev/null)" || launch_rc=$?
+    launch_line="$(tail -n 1 <<< "$out")"
+    ! logged "$1" || ai_runs=$((ai_runs + 1))
+}
+
+# Starts agent-launch in the background. A script's background jobs ignore SIGINT, and bash cannot trap
+# a signal ignored at entry, so env resets it: agent-launch then handles SIGINT as under Ctrl-C.
+launch_bg() {
+    as_user factory-worker env --default-signal=INT "$(launcher)" --id "$1" --prompt-file "$2" \
+        > "$work/$1.out" 2>&1 < /dev/null &
+    bg_pid=$!
+    bg_ids+=("$1")
+}
+
+# Waits up to $2 s for the run's unit to be active; returns 1 if it is not.
+wait_active() {
+    local i
+    for ((i = 0; i < $2; i++)); do
+        [[ "$(systemctl show -P ActiveState "$AGENT_UNIT@$1.service" 2>/dev/null)" != active ]] || return 0
+        sleep 1
+    done
+    return 1
+}
+
+# Sends SIGINT to the run's agent-launch process, as Ctrl-C would, and sets cancel_rc to its exit code.
+cancel_bg() {
+    local pid="$2"
+    cancel_rc=0
+    pkill -INT -o -u factory-worker -f "agent-launch --id $1( |$)" || true
+    wait "$pid" || cancel_rc=$?
+    ! logged "$1" || ai_runs=$((ai_runs + 1))
+}
+
+# Facts about a stopped run: unit state, agent cgroups left in the slice, factory-agent processes.
+after_stop() {
+    local state cgroups procs
+    state="$(systemctl show -P ActiveState "$AGENT_UNIT@$1.service" 2>/dev/null || echo unknown)"
+    cgroups="$(find /sys/fs/cgroup/factory_agents.slice -maxdepth 1 -name "$AGENT_UNIT@*" 2>/dev/null | wc -l)"
+    procs="$(pgrep -c -u factory-agent || true)"
+    stopped_ok=no
+    if [[ "$state" == inactive && "$cgroups" == 0 && "${procs:-0}" == 0 ]]; then stopped_ok=yes; fi
+    stopped_facts="unit $state, $cgroups agent cgroups, ${procs:-0} factory-agent processes"
+}
+
+long_prompt='Count from 1 to 300. For each number run the shell command "sleep 2" and then print the number.'
+smoke_prompt='Reply with exactly one word: pineapple'
+
+# a. Setup record: exe.dev's first-boot setup, which cloned the repo and ran provision.
+messages="$(journalctl -q -u exe-setup --no-pager -o cat 2>/dev/null || true)"
+duration="$(journalctl -q -u exe-setup --no-pager -o short-unix 2>/dev/null \
+    | awk '$1 ~ /^[0-9]/ { if (!s) s = $1; e = $1 } END { if (s) printf "%d", e - s }' || true)"
+prov_line="$(grep -E '^provision [0-9a-f]{12}: ' <<< "$messages" | tail -n 1 || true)"
+name="exe-setup succeeded and its provision passed"
+if [[ -z "$messages" ]]; then
+    fail "$name" "no exe-setup entries in the journal"
+elif grep -qE 'Failed with result|status=[1-9][0-9]*/' <<< "$messages"; then
+    fail "$name" "exe-setup failed after ${duration:-?} s; ${prov_line:-no provision summary line}"
+elif [[ "$prov_line" != *", self-check --provision-only PASS" ]]; then
+    fail "$name" "${prov_line:-no provision summary line} (exe-setup ran ${duration:-?} s)"
+else
+    pass "$name: ${duration:-?} s; $prov_line"
+fi
+
+# b. Resolver facts (queued question 4); informational.
+info "resolver: /etc/resolv.conf is $(readlink -f /etc/resolv.conf)"
+info "resolver: $(grep -c '^nameserver' /etc/resolv.conf || true) nameserver lines: $(awk '$1 == "nameserver" { printf "%s ", $2 }' /etc/resolv.conf)"
+info "resolver: nsswitch $(grep '^hosts:' /etc/nsswitch.conf | tr -s '[:space:]' ' ' || echo 'hosts: none')"
+
+# c. The full self-check.
+sc_out="$work/self-check.out"
+sc_rc=0
+"$vm_dir/self-check" > "$sc_out" 2>&1 || sc_rc=$?
+sc_pass="$(grep -c '^PASS' "$sc_out" || true)"
+sc_fail="$(grep -c '^FAIL' "$sc_out" || true)"
+if [[ $sc_rc == 0 && $sc_fail == 0 ]]; then
+    pass "self-check: exit 0, $sc_pass PASS, 0 FAIL"
+else
+    fail "self-check" "exit $sc_rc, $sc_pass PASS, $sc_fail FAIL"
+    grep '^FAIL' "$sc_out" | cut -c1-200 | sed 's/^/  self-check /' || true
+fi
+
+# d. Provision re-run from the checkout it was installed from (decision 45): no changes, no manifest
+# written, no agent or probe unit started.
+recorded="$(cat "$FACTORY_DIR/.provisioned-commit" 2>/dev/null || echo none)"
+src="$(sed -n 's/^==== .* provision [0-9a-f]* from //p' /var/log/factory-provision.log 2>/dev/null | tail -n 1 || true)"
+src_note=""
+if [[ -z "$src" || ! -x "$src/factory/vm/provision" ]]; then
+    src_note=" (${src:-the original checkout} is gone; re-run from $FACTORY_DIR)"
+    src="$FACTORY_DIR"
+fi
+src_head="$(git -c safe.directory="$src" -C "$src" rev-parse HEAD 2>/dev/null || echo none)"
+name="provision re-run from $src: no changes, manifest not rewritten, no agent or probe unit started$src_note"
+if [[ "$src_head" != "$recorded" ]]; then
+    fail "$name" "$src is at ${src_head:0:12}, the VM is provisioned at ${recorded:0:12}"
+else
+    manifest_before="$(stat -c '%i %Y' "$OS_MANIFEST" 2>/dev/null || echo missing)"
+    sleep 1
+    since="$(date +%s)"
+    prov_rc=0
+    prov_out="$("$src/factory/vm/provision" 2>&1)" || prov_rc=$?
+    prov_line="$(grep -E '^provision [0-9a-f]{12}: ' <<< "$prov_out" | tail -n 1 || true)"
+    manifest_after="$(stat -c '%i %Y' "$OS_MANIFEST" 2>/dev/null || echo missing)"
+    units="$(journalctl -q --since "@$since" --no-pager -o cat 2>/dev/null | grep -cE "$AGENT_UNIT@|${PROBE_UNIT%.service}" || true)"
+    if [[ $prov_rc == 0 && "$prov_line" == *", no changes, self-check --provision-only PASS" \
+        && "$manifest_after" == "$manifest_before" && "$units" == 0 ]]; then
+        pass "$name"
+    else
+        rewritten=no
+        [[ "$manifest_after" == "$manifest_before" ]] || rewritten=yes
+        fail "$name" "exit $prov_rc, '${prov_line:-no summary line}', manifest rewritten $rewritten, $units unit journal lines"
+        grep -E '^[^ ].*(: changed: |: FAILED)' <<< "$prov_out" | cut -c1-160 | sed 's/^/  provision /' || true
+    fi
+fi
+
+# What /home/factory-agent holds before any agent run (self-check's tool probes run there, outside
+# agent units); the agent runs below must leave it as it is (R5).
+home_before="$(find /home/factory-agent -mindepth 1 -printf '%P %s %T@\n' 2>/dev/null | LC_ALL=C sort)"
+
+# e. EXP2 smoke run (decision 47), then the 4.8 telemetry counts.
+id="acc-$stamp-smoke"
+launch "$id" "$(prompt smoke "$smoke_prompt")"
+words="$(grep -ci pineapple "$RUNS_DIR/$id.log" 2>/dev/null || true)"
+name="EXP2 smoke run $id: exit 0 and pineapple in the run log"
+if [[ $launch_rc == 0 && ${words:-0} -ge 1 ]]; then pass "$name ($words lines)"
+else fail "$name" "exit $launch_rc, ${words:-0} lines; ${launch_line:0:160}"; fi
+
+tfile="/var/lib/factory-telemetry/$id.jsonl"
+owner="$(stat -c '%U:%G %a' "$tfile" 2>/dev/null || echo missing)"
+count() { grep -c"${3:-}" -- "$1" "$2" 2>/dev/null || true; }
+lines="$(count . "$tfile")" spans="$(count invoke_agent "$tfile")" run_ids="$(count factory.run_id "$tfile")"
+prompt_word="$(count pineapple "$tfile" i)"
+facts="$owner, lines ${lines:-0}, invoke_agent ${spans:-0}, factory.run_id ${run_ids:-0}, pineapple ${prompt_word:-0}"
+name="telemetry $tfile: factory-agent:factory-worker 640, lines, invoke_agent and factory.run_id present, prompt word absent"
+if [[ "$owner" == "factory-agent:factory-worker 640" && ${lines:-0} -ge 1 && ${spans:-0} -ge 1 \
+    && ${run_ids:-0} -ge 1 && ${prompt_word:-0} == 0 ]]; then
+    pass "$name ($facts)"
+else
+    fail "$name" "$facts"
+fi
+
+# f. Cross-run (R5): run 1 writes a note into its home; run 2 must not find it. 42-zebra is not in the prompt.
+id1="acc-$stamp-cross-1" id2="acc-$stamp-cross-2"
+# shellcheck disable=SC2016 # expanded by the agent's shell, not here
+launch "$id1" "$(prompt cross-1 'Run this shell command and reply with its output only: echo "$((6*7))-zebra" > "$HOME/note.txt"; cat "$HOME/note.txt"')"
+rc1="$launch_rc"
+# shellcheck disable=SC2016
+launch "$id2" "$(prompt cross-2 'Run this shell command and reply with its output only: ls -A "$HOME"; cat "$HOME/note.txt"')"
+rc2="$launch_rc"
+in1="$(grep -c 42-zebra "$RUNS_DIR/$id1.log" 2>/dev/null || true)"
+in2="$(grep -c 42-zebra "$RUNS_DIR/$id2.log" 2>/dev/null || true)"
+left="$(find /run/factory-agent -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)"
+home_after="$(find /home/factory-agent -mindepth 1 -printf '%P %s %T@\n' 2>/dev/null | LC_ALL=C sort)"
+home_new="$(LC_ALL=C comm -13 <(echo "$home_before") <(echo "$home_after") | grep -c . || true)"
+home_had="$(grep -c . <<< "$home_before" || true)"
+facts="run 1 exit $rc1, 42-zebra in ${in1:-0} lines; run 2 exit $rc2, in ${in2:-0} lines; $left entries in /run/factory-agent; $home_new new or changed in /home/factory-agent (it held $home_had before the runs)"
+name="cross-run: run 1 sees its note, run 2 does not, no per-run home left, /home/factory-agent untouched by agent runs"
+if [[ $rc1 == 0 && ${in1:-0} -ge 1 && ${in2:-0} == 0 && $left == 0 && $home_new == 0 ]]; then pass "$name ($facts)"
+else fail "$name" "$facts"; fi
+
+# g. Cancel: SIGINT to agent-launch about 10 s into a run, as Ctrl-C would (decision 29).
+id="acc-$stamp-cancel"
+launch_bg "$id" "$(prompt long "$long_prompt")"
+cancel_pid="$bg_pid"
+name="cancel $id: exit 130 on SIGINT, unit inactive, no agent cgroup, no factory-agent process"
+if ! wait_active "$id" 120; then
+    cancel_bg "$id" "$cancel_pid"
+    fail "$name" "the unit never became active; agent-launch exit $cancel_rc"
+else
+    sleep 10
+    cancel_bg "$id" "$cancel_pid"
+    after_stop "$id"
+    if [[ $cancel_rc == 130 && $stopped_ok == yes ]]; then pass "$name ($stopped_facts)"
+    else fail "$name" "exit $cancel_rc, $stopped_facts"; fi
+fi
+
+# h. Concurrency (R5): a second agent-launch while one runs is refused and starts nothing.
+id="acc-$stamp-long" id_second="acc-$stamp-second"
+launch_bg "$id" "$work/long.txt"
+long_pid="$bg_pid"
+name="concurrency: a second agent-launch while $id runs exits 1, in progress, no run log"
+if ! wait_active "$id" 120; then
+    cancel_bg "$id" "$long_pid"
+    fail "$name" "the first run's unit never became active; agent-launch exit $cancel_rc"
+else
+    launch "$id_second" "$work/smoke.txt"
+    second_log=no
+    ! logged "$id_second" || second_log=yes
+    if [[ $launch_rc == 1 && "$launch_line" == *"another agent run is in progress"* && $second_log == no ]]; then
+        pass "$name"
+    else
+        fail "$name" "exit $launch_rc, run log $second_log; ${launch_line:0:160}"
+    fi
+    cancel_bg "$id" "$long_pid"
+    after_stop "$id"
+    name="concurrency: the first run $id exits 130 on SIGINT and leaves nothing running"
+    if [[ $cancel_rc == 130 && $stopped_ok == yes ]]; then pass "$name ($stopped_facts)"
+    else fail "$name" "exit $cancel_rc, $stopped_facts"; fi
+fi
+bg_ids=()
+
+# i. EXP11, VM part: self-check's lines on what factory-agent cannot read, all present and PASS.
+expected=(
+    "PASS factory-agent cannot read /home/factory-worker"
+    "PASS factory-agent cannot read $LAUNCH_DIR"
+    "PASS factory-agent cannot read $RUNS_DIR"
+    "PASS factory-agent cannot read the client secret (EXP11, VM part)"
+    "PASS in $AGENT_UNIT@: /home is empty"
+)
+absent=()
+for want in "${expected[@]}"; do
+    grep -qF -- "$want" "$sc_out" || absent+=("${want#PASS }")
+done
+exp11_fail="$(grep -E '^FAIL' "$sc_out" | grep -cE 'EXP11|factory-agent cannot read' || true)"
+name="EXP11, VM part: self-check's ${#expected[@]} lines on what factory-agent cannot read are present and PASS"
+if [[ ${#absent[@]} == 0 && $exp11_fail == 0 ]]; then pass "$name"
+else fail "$name" "$exp11_fail FAIL; not found as PASS: ${absent[*]:-none}"; fi
+
+# j. Summary, after the rebuild drill's time since boot (decision 49).
+booted="$(uptime -s)"
+info "drill: booted $booted, $(( ($(date +%s) - $(date -d "$booted" +%s)) / 60 )) min since boot"
+echo "acceptance ${recorded:0:12}: $passes PASS, $failures FAIL, $((SECONDS - t_start)) s, AI runs $ai_runs"
+[[ $failures == 0 ]]
