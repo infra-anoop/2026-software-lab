@@ -488,27 +488,27 @@ systemctl stop "$AGENT_UNIT@Not_A_Run_ID.service" "$AGENT_UNIT@$probe_id-run.ser
 systemctl reset-failed "$AGENT_UNIT@Not_A_Run_ID.service" "$AGENT_UNIT@$probe_id-run.service" "$probe_unit" 2>/dev/null || true
 rm -f "$RUNS_DIR/Not_A_Run_ID.log" "$RUNS_DIR/$probe_id-run.log" "$RUNS_DIR/$probe_id.log"
 
-# R5, R9: while another launcher holds the lock, agent-launch refuses before staging anything. The
-# holder waits up to 3 s for the lock (the poll below takes it briefly) and keeps it for 5 s.
+# R5, R9: while another launcher holds the lock, agent-launch refuses before staging anything.
+# self-check holds the lock on its own descriptor for the whole agent-launch call, so it cannot lapse
+# before agent-launch reaches its flock; the file is created as factory-worker so agent-launch can open it.
 name="a second agent-launch while one runs is refused before staging credentials (R5)"
 lock_id="$probe_id-lock"
 lock_prompt="$LAUNCH_DIR/$probe_id.prompt"
 printf 'self-check\n' > "$lock_prompt"
 chown factory-worker:factory-worker "$lock_prompt"
-as_user factory-worker flock -w 3 "$LAUNCH_LOCK" sleep 5 &
-holder=$!
+as_user factory-worker touch "$LAUNCH_LOCK"
+exec {lock_fd}>> "$LAUNCH_LOCK"
 held=no
-for _ in $(seq 1 30); do
-    if ! as_user factory-worker flock -n "$LAUNCH_LOCK" true 2>/dev/null; then held=yes; break; fi
-    sleep 0.1
-done
-lock_rc=0
-lock_out="$(as_user factory-worker "$FACTORY_DIR/factory/vm/agent-launch" --id "$lock_id" --prompt-file "$lock_prompt" 2>&1)" \
-    || lock_rc=$?
-lock_state="$(systemctl show -P ActiveState "$AGENT_UNIT@$lock_id.service" 2>/dev/null || true)"
-wait "$holder" 2>/dev/null || true
+if flock -n "$lock_fd"; then held=yes; fi
+lock_rc=0 lock_out="" lock_state=""
+if [[ $held == yes ]]; then
+    lock_out="$(as_user factory-worker "$FACTORY_DIR/factory/vm/agent-launch" --id "$lock_id" \
+        --prompt-file "$lock_prompt" 2>&1 {lock_fd}>&-)" || lock_rc=$?
+    lock_state="$(systemctl show -P ActiveState "$AGENT_UNIT@$lock_id.service" 2>/dev/null || true)"
+fi
+exec {lock_fd}>&-
 if [[ $held != yes ]]; then
-    fail "$name" "could not hold $LAUNCH_LOCK"
+    fail "$name" "could not hold $LAUNCH_LOCK (is an agent run in progress?)"
 elif [[ $lock_rc != 0 && "$lock_out" == *"another agent run is in progress"* && ! -e "$LAUNCH_DIR/$lock_id" \
     && "$lock_state" == inactive ]]; then
     pass "$name"
