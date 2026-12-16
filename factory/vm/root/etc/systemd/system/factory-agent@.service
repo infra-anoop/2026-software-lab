@@ -13,7 +13,12 @@ Description=Factory agent run %i
 Type=exec
 User=factory-agent
 Group=factory-agent
-WorkingDirectory=~
+# R5: a fresh, empty home for every run, factory-agent's and 0700, removed when the unit stops, so no
+# login, setting or cache carries from one run to the next.
+RuntimeDirectory=factory-agent/%i
+RuntimeDirectoryMode=0700
+Environment=HOME=/run/factory-agent/%i XDG_CONFIG_HOME=/run/factory-agent/%i/.config XDG_CACHE_HOME=/run/factory-agent/%i/.cache
+WorkingDirectory=/run/factory-agent/%i
 ExecStart=/opt/factory/factory/vm/agent-run %i
 # Stays loaded after the agent exits so agent-launch can read its exit status; agent-launch then stops it.
 RemainAfterExit=yes
@@ -35,3 +40,13 @@ UMask=0027
 
 NoNewPrivileges=yes
 PrivateTmp=yes
+# R5: /home (the persistent /home/factory-agent and factory-worker's home), /root and /run/user are
+# empty and read-only inside the unit.
+ProtectHome=tmpfs
+# R5: a private, empty /dev/shm per run, writable as the host's is.
+TemporaryFileSystem=/dev/shm:mode=1777,nosuid,nodev
+# R3: no systemd-resolved (its varlink socket would resolve any name, outside the fence) and no system
+# D-Bus. Names still resolve through /etc/resolv.conf, whose port 53 the fence sends to factory-dns;
+# if /etc/resolv.conf is resolved's stub symlink it is hidden too, and glibc falls back to
+# 127.0.0.1:53, which the fence also sends to factory-dns. "-": a missing path is not an error.
+InaccessiblePaths=-/run/systemd/resolve -/run/dbus/system_bus_socket

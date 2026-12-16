@@ -12,7 +12,8 @@
   distribution packages;
 - only non-template unit files have an [Install] section (provision enables those units, since the tree
   holds no symlinks);
-- the egress allow list holds only domain names, comments and blank lines.
+- the egress allow list holds only domain names, comments and blank lines;
+- the devcontainer's Nix feature pins the version in factory/vm/nix.version (queued question 7, I-2).
 """
 from __future__ import annotations
 
@@ -53,8 +54,12 @@ DOMAIN = re.compile(r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")  # li
 INSTALL_SECTION = re.compile(r"^\[Install\]", re.MULTILINE)
 PACKAGE_INSTALL = re.compile(r"\b(apt-get|apt|aptitude|snap)\s+(\S+\s+)*install\b|\bdpkg\s+(-i|--install)\b")
 
+# The version option of this devcontainer feature, read without a JSONC parser (the file has comments).
+NIX_FEATURE_VERSION = re.compile(r'"ghcr\.io/devcontainers/features/nix:[^"]*"\s*:\s*\{[^}]*?"version"\s*:\s*"([^"]*)"')
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_VM_DIR = REPO_ROOT / "factory" / "vm"
+DEFAULT_DEVCONTAINER = REPO_ROOT / ".devcontainer" / "devcontainer.json"
 
 
 def _allowed_dir(rel_dir: str) -> bool:
@@ -162,16 +167,37 @@ def check_allow_list(vm_dir: Path) -> list[str]:
     return errors
 
 
-def validate(vm_dir: Path) -> list[str]:
-    return (check_root(vm_dir) + check_steps(vm_dir) + check_packages(vm_dir) + check_units(vm_dir)
-            + check_allow_list(vm_dir))
+def check_devcontainer_nix(vm_dir: Path, devcontainer: Path) -> list[str]:
+    # Queued question 7 / I-2: the Codespace builds with the same Nix as the VMs.
+    pin_file = vm_dir / "nix.version"
+    if not pin_file.is_file():
+        return ["factory/vm/nix.version is missing"]
+    if not devcontainer.is_file():
+        return [f"{devcontainer.name} is missing"]
+    pinned = pin_file.read_text().strip()
+    found = NIX_FEATURE_VERSION.search(devcontainer.read_text())
+    if not found:
+        return [f"{devcontainer.name}: no version option on the Nix feature; set it to {pinned} (factory/vm/nix.version)"]
+    if found.group(1) != pinned:
+        return [f"{devcontainer.name}: Nix feature version {found.group(1)!r} differs from factory/vm/nix.version {pinned!r}"]
+    return []
+
+
+def validate(vm_dir: Path, devcontainer: Path | None = None) -> list[str]:
+    errors = (check_root(vm_dir) + check_steps(vm_dir) + check_packages(vm_dir) + check_units(vm_dir)
+              + check_allow_list(vm_dir))
+    if devcontainer is not None:
+        errors += check_devcontainer_nix(vm_dir, devcontainer)
+    return errors
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--vm-dir", type=Path, default=DEFAULT_VM_DIR, help="default: factory/vm")
+    parser.add_argument("--devcontainer", type=Path, default=DEFAULT_DEVCONTAINER,
+                        help="default: .devcontainer/devcontainer.json")
     args = parser.parse_args(argv)
-    errors = validate(args.vm_dir)
+    errors = validate(args.vm_dir, args.devcontainer)
     for error in errors:
         print(f"FAIL {error}")
     if errors:

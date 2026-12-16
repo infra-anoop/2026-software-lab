@@ -6,3 +6,5 @@ polkitd
 dnsmasq-base
 # factory-egress.service loads the egress fence's table with nft (decision 46).
 nftables
+# self-check reads factory-dns's REFUSED answer to an off-list name with dig (R9).
+bind9-dnsutils

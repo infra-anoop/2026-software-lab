@@ -10,7 +10,7 @@ Every project VM logs in as the one project-vms identity with its own client sec
 
 1. Find the VM's project slug and the identity's client ID:
    `grep -E '^FACTORY_(PROJECT|INFISICAL_CLIENT_ID)=' /etc/factory/project.env`
-   Expect two lines. bootstrap records the slug and the client ID, not the client secret's ID. Instead, each VM's client secret is created with the VM's project slug as its description (for example `factory-ref`).
+   Expect two lines. bootstrap records the slug and the client ID, not the client secret's ID. The client ID is the same on every VM; it and the lab-dev project ID come from `factory/vm/enrollment.env` in the repo (S4-23). Instead, each VM's client secret is created with the VM's project slug as its description (for example `factory-ref`).
 2. In Infisical, open Organization, Access Control, Machine Identities, project-vms, Universal Auth, and find the client secret whose description is that slug.
    Expect exactly one. If there is none or more than one, compare the 4 characters Infisical shows for each secret, on screen, with the output of `sudo head -c 4 /home/factory-worker/secrets/infisical-client-secret; echo`. Never paste or copy those characters anywhere.
 3. (Optional check) In a second SSH session, open a shell as factory-worker with the dev shell's tools:
@@ -31,15 +31,15 @@ If you opened the factory-worker shell, leave it now with `exit`. factory-worker
 
 8. Confirm self-check fails closed:
    `sudo /opt/factory/factory/vm/self-check | grep '^FAIL'; echo "self-check exit ${PIPESTATUS[0]}"`
-   Expect only `FAIL Infisical login as factory-worker (project-vms): <Infisical error>` and `self-check exit 1`.
+   Expect only `FAIL Infisical login as factory-worker (project-vms): login refused` and `self-check exit 1`. Infisical's own message goes to no terminal or run log (R7).
 9. Confirm agent-launch fails closed and starts no agent:
    `printf 'Reply with exactly one word: pineapple\n' > /tmp/smoke-prompt.txt; sudo -u factory-worker /opt/factory/factory/vm/agent-launch --id revoke-a-1 --prompt-file /tmp/smoke-prompt.txt; echo "exit $?"; systemctl is-active factory-agent@revoke-a-1.service`
-   Expect `agent-launch: error: cannot read COPILOT_GITHUB_TOKEN from lab-dev/dev: login-failed: <Infisical error>`, `exit 1` and `inactive`.
+   Expect `agent-launch: error: cannot read COPILOT_GITHUB_TOKEN from lab-dev/dev: login-failed: login refused`, `exit 1` and `inactive`.
 10. In Infisical, on project-vms' Universal Auth, create a client secret with the VM's project slug as its description.
     Expect the secret to be shown once; keep the page open.
 11. Store the new client secret on the VM, pasting it at the hidden prompt:
     `sudo /opt/factory/factory/vm/bootstrap --replace-secret`
-    Expect `bootstrap: changed: replaced the client secret in /home/factory-worker/secrets/infisical-client-secret (factory-worker, 0400)`, then `bootstrap <slug>: changed (1), Infisical login ok, COPILOT_GITHUB_TOKEN found in lab-dev/dev, queue <queue>`.
+    Expect `bootstrap: changed: replaced the client secret in /home/factory-worker/secrets/infisical-client-secret (factory-worker, 0400)`, then `bootstrap <slug>: changed (1), Infisical login ok, COPILOT_GITHUB_TOKEN found in lab-dev/dev, queue <queue>`. bootstrap replaces the stored secret only after the new one has logged in and read lab-dev (R7); if it prints `the new client secret was not stored` and exits 1, the old secret and `/etc/factory/project.env` are unchanged, so check the paste and repeat this step.
 12. Confirm the VM works again:
     `sudo /opt/factory/factory/vm/self-check | grep -E '^FAIL|Infisical login'; echo "self-check exit ${PIPESTATUS[0]}"`
     Expect `PASS Infisical login as factory-worker (project-vms)`, no FAIL line and `self-check exit 0`.
@@ -54,12 +54,12 @@ One token, Anoop's fine-grained personal access token, serves every project VM t
    Expect GitHub to confirm the deletion.
 2. Reload the Fine-grained tokens page.
    Expect the old token to be gone from the list. Do not go on until it is.
-3. Confirm a run fails with an authentication error:
-   `printf 'Reply with exactly one word: pineapple\n' > /tmp/smoke-prompt.txt; sudo -u factory-worker /opt/factory/factory/vm/agent-launch --id revoke-b-1 --prompt-file /tmp/smoke-prompt.txt; echo "exit $?"; sudo -u factory-worker grep -E '^Error:|Failed to fetch' /var/log/factory-runs/revoke-b-1.log`
-   Expect `agent-launch: factory-agent@revoke-b-1.service, agent exited 1, unit stopped, cgroup empty, exit 1, ...`, `exit 1`, then `Error: Authentication token found but could not be validated.` and `Failed to fetch PAT user login (401): GitHub returned: Bad credentials`. If the run passes instead, either GitHub had not yet applied the deletion, or factory-agent has another GitHub login. When `COPILOT_GITHUB_TOKEN` is rejected, Copilot falls back to a saved `copilot login` and then to `gh auth token`. Agent runs never create either, so list the files by name only: `sudo ls -la /home/factory-agent/.copilot /home/factory-agent/.config/gh`. A `hosts.yml` is a GitHub CLI login. A saved `copilot login` would be in `.copilot/config.json`, since the VM has no keychain, and only if someone ran `copilot login` as factory-agent. Remove whichever login is there.
-4. Confirm the run left no processes:
-   `systemctl is-active factory-agent@revoke-b-1.service; pgrep -u factory-agent -l || echo "no factory-agent process"`
-   Expect `inactive` and `no factory-agent process`.
+3. Confirm runs fail with GitHub's 401. Every run starts in a fresh, empty home (R5), so no saved `copilot login` or `gh` login can stand in for the deleted token; a run that still succeeds means GitHub has not applied the deletion yet. This makes up to six attempts, one a minute, each with a new run ID, and stops at the first that exits non-zero with a 401 in its run log:
+   `printf 'Reply with exactly one word: pineapple\n' > /tmp/smoke-prompt.txt; for i in 1 2 3 4 5 6; do id="revoke-b-$(date +%s)"; sudo -u factory-worker /opt/factory/factory/vm/agent-launch --id "$id" --prompt-file /tmp/smoke-prompt.txt; rc=$?; if [ "$rc" -ne 0 ] && sudo -u factory-worker grep -qw 401 "/var/log/factory-runs/$id.log"; then echo "PASS attempt $i ($id): exit $rc, 401 in the run log"; break; fi; echo "attempt $i ($id): exit $rc, no 401 in the run log"; if [ "$i" -eq 6 ]; then echo "FAIL still not refused after 5 minutes"; else sleep 60; fi; done`
+   Expect, within 5 minutes, `agent-launch: factory-agent@revoke-b-<n>.service, agent exited 1, unit stopped, cgroup empty, exit 1, ...` and `PASS attempt <i> (revoke-b-<n>): exit 1, 401 in the run log`; the run log's lines are `Error: Authentication token found but could not be validated.` and `Failed to fetch PAT user login (401): GitHub returned: Bad credentials`. `FAIL still not refused after 5 minutes` is a failed drill: record it, then go on with step 4 to restore the token. The 5 minutes are this drill's budget, not a GitHub guarantee; GitHub states no time within which a deleted token stops working.
+4. Confirm the runs left no agent unit or process:
+   `systemctl list-units 'factory-agent@*' --state=active --no-legend | wc -l; pgrep -u factory-agent -l || echo "no factory-agent process"`
+   Expect `0` and `no factory-agent process`.
 5. On the same GitHub page, generate a new fine-grained token with exactly these settings (decision 9): resource owner `infra-anoop`; expiration 90 days; Repository access "Public repositories"; no repository permissions; Account permissions: Copilot Requests only.
    Expect the Repositories tab to show 0 permissions and the Account tab 1, then the token shown once; keep the page open.
 6. In Infisical, open project lab-dev, environment dev, path `/`, and paste the new token straight from GitHub's page as the value of `COPILOT_GITHUB_TOKEN`; save. Never pass it through chat, an agent or a file.

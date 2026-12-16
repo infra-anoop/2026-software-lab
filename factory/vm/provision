@@ -1,14 +1,22 @@
 #!/usr/bin/env bash
 # Provision a project VM (decision 45). Idempotent; holds and reads no secrets.
-# Usage: sudo <clone>/factory/vm/provision
-# Runs provision.d/NN-*.sh in order, then self-check. Detail goes to $LOG; the terminal
-# gets one line per step and a summary line.
+# Usage: sudo <clone>/factory/vm/provision [--allow-dirty]
+# Runs provision.d/NN-*.sh in order, then self-check --provision-only. Detail goes to $LOG; the
+# terminal gets one line per step and a summary line. Refuses a checkout with uncommitted changes (R8);
+# --allow-dirty provisions its commit anyway, for development only.
 set -euo pipefail
 umask 022
 
 vm_dir="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 # shellcheck source=lib.sh
 source "$vm_dir/lib.sh"
+
+allow_dirty=no
+case "${1:-}" in
+    "") ;;
+    --allow-dirty) allow_dirty=yes ;;
+    *) echo "usage: sudo ${0##*/} [--allow-dirty]" >&2; exit 2 ;;
+esac
 require_root
 
 LOG=/var/log/factory-provision.log
@@ -21,8 +29,14 @@ short="${commit:0:12}"
 exec 9> /run/factory-provision.lock
 flock -n 9 || die "another provision is running"
 
-if [[ -n "$(git -c safe.directory="$repo" -C "$repo" status --porcelain)" ]]; then
-    echo "provision: warning: uncommitted changes in $repo are not provisioned (using $short)"
+# R8: a re-run must provision exactly a commit, so a dirty checkout is an error.
+dirty="$(git -c safe.directory="$repo" -C "$repo" status --porcelain | cut -c4-)"
+if [[ -n "$dirty" && $allow_dirty == no ]]; then
+    echo "provision: error: uncommitted changes in $repo; commit or discard them (--allow-dirty is for development only):" >&2
+    printf '  %s\n' "${dirty//$'\n'/$'\n'  }" >&2
+    exit 1
+elif [[ -n "$dirty" ]]; then
+    echo "provision: warning: --allow-dirty: uncommitted changes in $repo are not provisioned (using $short)"
 fi
 
 changes="$(mktemp)"
@@ -51,8 +65,9 @@ for step in "${steps[@]}"; do
     fi
 done
 
-printf '\n== %s self-check\n' "$(date -Is)" >> "$LOG"
-if "$vm_dir/self-check" > "$sc_out" 2>&1; then
+# R8, R9: managed state only, no probes, so a steady re-run starts no unit; and not bootstrapped yet is not a failure.
+printf '\n== %s self-check --provision-only\n' "$(date -Is)" >> "$LOG"
+if "$vm_dir/self-check" --provision-only > "$sc_out" 2>&1; then
     result=PASS
 else
     result=FAIL
@@ -64,5 +79,5 @@ if [[ $result == FAIL ]]; then
 fi
 
 if [[ -s "$changes" ]]; then state=changed; else state="no changes"; fi
-echo "provision $short: ${#steps[@]} steps, $state, self-check $result"
+echo "provision $short: ${#steps[@]} steps, $state, self-check --provision-only $result"
 [[ $result == PASS ]]

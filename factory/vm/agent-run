@@ -39,6 +39,9 @@ export PATH="/usr/local/bin:/usr/bin:/bin"
 set +euo pipefail
 # shellcheck source=/dev/null
 source "$DEVSHELL_ENV" > /dev/null 2>&1 < /dev/null
+# R6: strict again before anything else runs, and no run without the dev shell's Copilot.
+set -euo pipefail
+command -v copilot > /dev/null || refuse "$DEVSHELL_ENV left no copilot on PATH"
 export PATH="$TOOLS_BIN:$PATH"
 export COPILOT_GITHUB_TOKEN="$token" COPILOT_AUTO_UPDATE=false
 unset token

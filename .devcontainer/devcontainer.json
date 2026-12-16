@@ -15,8 +15,9 @@
     // FEATURES: Nix for tools, SSH for remote connection
     // ───────────────────────────────────────────────────────────────────────
     "features": {
+        // Queued question 7 / I-2: the same Nix as the VMs; scripts/validate_vm_layout.py fails if it differs from factory/vm/nix.version.
         "ghcr.io/devcontainers/features/nix:1": {
-            "version": "latest",
+            "version": "2.36.0",
             "multiUser": false,
             "extraNixConfig": "experimental-features = nix-command flakes"
         },
