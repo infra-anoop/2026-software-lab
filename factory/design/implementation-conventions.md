@@ -38,20 +38,24 @@ The full tree is in Build Plan v1.0, "Folder structure". The Python package foll
 
 This guides where infrastructure goes; GP18 makes layers 1, 2 and 5 requirements on the schedule below.
 
-- **0. Manual on purpose:** account signups, billing, the root of trust, and creating secret values (Infisical is the only place a human puts a secret, decision 44).
+- **0. Manual on purpose:** account signups, billing, the root of trust, and creating secret values (Infisical is where a human enters service secrets; a project VM's own client secret is entered at bootstrap until enrollment is automated, decisions 44, 49).
 - **1. Factory estate:** settings of the online services (GitHub, Supabase, Temporal Cloud, Infisical, Railway, Logfire) and long-lived machines such as the control VM, declared in files with a drift check. The tool (OpenTofu or Pulumi) is chosen at Gate A, before step 6 builds the control VM. Required from Gate A (GP18).
 - **2. Machine contents:** one mechanism for project VMs and the control VM, assuming only Ubuntu and systemd so it is not tied to one provider (decision 48). System daemons come from the distribution's packages, which carry their security fixes.
-- **3. Toolchain shared with the devcontainer:** the repo's `flake.nix`; Python tools through uv.
+- **3. Toolchain shared with the devcontainer:** the repo's `flake.nix` and `flake.lock`; Python tools through uv. The devcontainer's Nix feature pins the same version as `factory/vm/nix.version`, enforced in CI by `scripts/validate_vm_layout.py`. VM provisioning checks the installer against `factory/vm/nix-install.sha256` and refuses a different installed Nix. A VM takes a new Nix pin by being rebuilt from the recipe (GP18).
 - **4. Database schema:** migrations.
-- **5. Per-machine identity:** `vm/bootstrap`; enrolling a VM (minting its client secret and running bootstrap) is scripted by the time the control VM creates project VMs (step 8).
+- **5. Per-machine identity:** `factory/vm/bootstrap` runs after provision. It takes the project slug on first enrollment and the two non-secret identifiers from `factory/vm/enrollment.env` by default. The root-owned `/etc/factory/project.env` holds the settings, including the versioned task queue and the path to the secret, not the secret itself. The client secret stays in `factory-worker`'s private secrets directory; bootstrap only replaces it after the new secret can log in and read `lab-dev`. Enrollment is scripted by step 8 (decisions 44, 49).
 
-Each gate includes a rebuild drill: a machine is destroyed and recreated from its recipe, and the time and any manual step are recorded.
+Each gate includes a project VM rebuild drill: create a fresh exe.dev VM whose first-boot setup script clones the repo and runs `factory/vm/provision`, then run `factory/vm/bootstrap` and `factory/vm/acceptance` (decisions 45, 49).
 
-Project VMs are runtime resources the engine creates and deletes (part 21); only their template (layer 2) is infrastructure code.
+Project VMs are runtime resources the engine creates and deletes (part 21); their recipe is infrastructure code, not the individual VM instances.
 
 ### Layer 2 shape
 
-`vm/root/` mirrors the target paths, in systemd's and Linux's own formats (units and drop-ins, `sysusers.d`, `tmpfiles.d`, `nftables.conf`, `dnsmasq.d`, polkit rules, `nix.conf`, `sysctl.d`). `vm/packages.txt` lists the distribution packages. `provision` installs the listed packages, syncs the tree, runs `systemd-sysusers` and `systemd-tmpfiles`, reloads systemd and restarts only units whose files changed; steps that install software (Nix, the repo, the dev shell, Spec Kit) stay as `provision.d` steps. A CI check allows files in `vm/root/` only under an allow-listed set of paths, a fixed list of `provision.d` steps, and packages only in `packages.txt`. A new kind of thing is added by editing that allow list in the same pull request (decision 48).
+`factory/vm/root/` mirrors the target paths, in systemd's and Linux's own formats (units and drop-ins, `sysusers.d`, `tmpfiles.d`, `nftables.d`, polkit rules, `nix.conf`, `sysctl.d`), plus factory configuration under `etc/factory/`. `factory/vm/packages.txt` lists the distribution packages. The fixed `provision.d/` sequence installs Nix, puts the source commit in the root-owned, read-only `/opt/factory` checkout, applies the OS layer, prepares the dev shell, then installs Spec Kit in the root-owned `/opt/factory-tools` from `spec-kit.version`. The checkout comes before the OS layer because units execute scripts from it.
+
+The OS layer installs the listed packages, syncs the tree, runs `systemd-sysusers` and `systemd-tmpfiles`, and enables non-template units with an `[Install]` section. It reloads systemd on unit changes and restarts running services when their configuration changes, including `factory-dns` when its rendered configuration differs. Running template instances are not restarted to apply edits to their template. `/var/lib/factory/os-layer.manifest` tracks installed files so a later run removes files dropped from the tree; it is updated only after the changes succeed. CI checks the allow-listed paths, fixed steps and package list in `scripts/validate_vm_layout.py`; add a new kind of file or step there in the same pull request (decision 48).
+
+Provision holds the dev shell in a Nix profile that is a garbage-collection root and renders its environment to `/var/lib/factory/devshell.env`. The Nix daemon's `allowed-users` are `root` and `factory-worker`; `factory-agent` uses the prebuilt environment and cannot delegate fetches to the daemon outside the egress fence. VM-installed tools are on both users' `PATH` and writable by neither.
 
 ## Names and identifiers
 
@@ -66,6 +70,7 @@ These come from Architecture v1.0 (reliability chain, releases, workflow runtime
 | Project step task queue | `step.<project>.<factory version>` | `step.smart-writer-v2.v1.3.0` | One step worker per project VM; every project step sets a Schedule-To-Start timeout |
 | Control-side step task queue | `control.<factory version>` | `control.v1.3.0` | Control VM's step worker; never registers agent steps |
 | Factory version | `factory-vX.Y.Z` tag; `vX.Y.Z` in queue names | `factory-v1.3.0` | Set by `factory_version` in `definition/factory.yaml`; Worker Versioning's deployment version on the control VM is named after it |
+| Agent run ID | `[a-z0-9][a-z0-9-]{0,62}` | `smoke-1` | Use a fresh ID for every launch on the VM. `agent-launch` refuses an ID whose run log already exists; the ID names `factory-agent@<run-id>.service`, its log and telemetry file |
 | Search attributes | `project`, `task`, `role` |  | Set on every run; the learning ledger records the same fields |
 | Role profile version | Integer in the profile's front matter | `version: 4` | Recorded in every ledger row |
 | Schema version | Integer field `schema_version` on every durable contract | `schema_version: 1` | A run keeps the versions it started with |
@@ -222,6 +227,7 @@ Each class maps to an outcome the workflow branches on; agent steps retry only f
 | Contract tests | `tests/contract/`, one suite per port | CI, against every adapter of the port |
 | Replay tests | `tests/replay/`, recorded histories | CI, against the current workflow code |
 | Workflow tests | Temporal's test environment, with time skipping and activity mocking | CI |
+| Project VM acceptance | `factory/vm/acceptance` | On a fresh provisioned and bootstrapped project VM at each gate; not in CI (decisions 45, 49) |
 | Guard drills and failure tests | `drills/`, with stub agents | Before Gate B, and before every promotion |
 | Import rules | import-linter contracts in `pyproject.toml` | CI |
 
