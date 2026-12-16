@@ -144,7 +144,7 @@ The rest of the factory: how work is designed, where and how much runs at once, 
 | ID | Requirement | Priority |
 | --- | --- | --- |
 | P1 | Personal use; no enterprise-only options | Must |
-| P2 | One devcontainer definition builds the environment on every machine | Should |
+| P2 | Codespaces and factory VMs use the same pinned Nix toolchain. Codespaces use the devcontainer; VMs build the shared flake through the provisioning recipe (Build Plan part 6) | Should |
 | P3 | Each component is bought (adopted) where an option meets these requirements; anything built has a written reason | Must |
 | P4 | GitHub is the hub between workspaces | Must |
 | P5 | Changes to the factory itself are built and tested apart from the version that is running, and promoted only by Anoop | Should |
