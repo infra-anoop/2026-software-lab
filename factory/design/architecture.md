@@ -1,7 +1,5 @@
 # Software Factory: Architecture v1.0
 
-Dec 3, 2026 · Anoop Agarwal · design baseline
-
 Three layers, three venues, one hub, one engine: Spec Kit compiles designs; a mapper compiles each task into a reviewable run plan; one durable engine walks every delegated run at two levels; and work runs in Codespaces (interactive), on exe.dev (batch) or on GitHub Actions (events), with GitHub as the hub and the bus. Every bought part sits behind a named port, so it can be replaced without touching the rest. Anoop (the owner) is the only person who approves, merges and promotes.
 
 ## Bottom line
@@ -154,7 +152,7 @@ Temporal is the baseline because it is the most mature option, its task-queue ro
 
 **The hosted boundary (decision 21).** Temporal holds orchestration metadata and references only: IDs, commit SHAs, paths, names, timings, statuses, budget figures, Anoop's decision answers and short error summaries. Content lives in git, secrets in Infisical, the ledger in Supabase. The one exception is deliberate: a run loads its run-plan entry and settings into its history at the start, so a replay reads exactly what the run started with; both are files from the public repo and hold no secrets. No secret ever appears in any payload, workflow ID, name or error text; error text is short and written by our code, never a raw exception or agent output. There is no payload encryption at the start; Temporal's payload codec is the upgrade path if content ever needs to pass through the engine, or if the repo becomes private.
 
-**The minimal surface (decision 26).** Used on purpose: task-queue routing (one queue per project VM), step timeouts and heartbeats, child workflows, signals plus durable waits, the web dashboard with search attributes (project, task, role; the ledger records the same fields), and Worker Versioning for the control VM's workflow workers, which pins each run to the code it started with (decision 33; DBOS equivalent: application version). Not used for now: updates and queries, Temporal schedules and Nexus. Adding any of them needs a written reason and a note of the DBOS equivalent, so the contingency stays real.
+**The minimal surface (decision 26).** Used on purpose: task-queue routing (one queue per project VM), step timeouts and heartbeats, child workflows, signals plus durable waits, the web dashboard with search attributes (project, task, role; the ledger records the same fields), and Worker Versioning for the control VM's workflow workers, which pins each run to the code it started with (decision 33; DBOS equivalent: application version). Not used: updates and queries, Temporal schedules and Nexus. Adding any of them needs a written reason and a note of the DBOS equivalent, so the contingency stays real.
 
 **Limits we design within (Temporal documentation).** 2 MB per payload, 4 MB per transaction; a workflow's history is limited to 51,200 events or 50 MB, with a warning at 10 MB. Because payloads carry references only, a step's payload is small, and each task's steps live in its own child's history, so a Feature run stays far below the limits. The engine reports each run's history size, and continue-as-new is added only if measured histories approach the warning (decision 38).
 

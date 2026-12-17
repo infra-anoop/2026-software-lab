@@ -1,13 +1,11 @@
 # Software Factory: Implementation Conventions v1.0
 
-Dec 3, 2026 · Anoop Agarwal · design baseline
-
 ## Purpose
 
 The other four design documents say what the factory is and why: Guiding Principles v1.0, Requirements v1.0, Architecture v1.0 and Build Plan v1.0. This one says where things go and what they look like, so that the agent building the factory starts from agreed shapes instead of rediscovering them. Anoop (the owner) is the only person who approves, merges and promotes.
 
-- **What it holds now:** the folder layout, the import rules, names and identifiers, and interface skeletons that follow from decisions already made (port protocols, packets, settings, role profiles, `LINEAGE.md`).
-- **What it does not hold yet:** code templates for a workflow module, an activity wrapper and a worker. They are added after Gate A, from what EXP7's spike shows about Temporal's idioms in practice.
+- **What it holds:** the folder layout, the import rules, names and identifiers, and interface skeletons that follow from decisions already made (port protocols, packets, settings, role profiles, `LINEAGE.md`).
+- **What it does not hold:** code templates for a workflow module, an activity wrapper and a worker. They are added after Gate A, from what EXP7's spike shows about Temporal's idioms in practice.
 - **How to read the skeletons:** they fix names, responsibilities and required fields. They are a starting point, not a complete specification: an operation or field is added when the first implementation needs it (decision 40), and every change to a durable contract bumps its schema version.
 - **Precedence:** where this document and the other four disagree, the other four win, and the disagreement is fixed here by pull request.
 

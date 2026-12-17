@@ -1,7 +1,5 @@
 # Software Factory: Requirements v1.0
 
-Dec 3, 2026 · Anoop Agarwal · design baseline
-
 The factory must run 2 to 4 personal projects at once within about $200 a month, estimate work before executing it, put guards in place before agents run, and finish delegated work reliably over a typed handoff bus. Anoop (the owner) is the only person who approves, merges and promotes. Every requirement traces to a principle in Software Factory: Guiding Principles v1.0 (GP numbers). Requirement IDs are stable; a missing ID (such as E4) was retired.
 
 ## Context and goals
@@ -10,7 +8,6 @@ The factory must run 2 to 4 personal projects at once within about $200 a month,
 - **Scale:** 2 to 4 projects in flight at once.
 - **Pace:** no deadline; reasoning and learning matter more than speed of code.
 - **Iteration:** each iteration is reviewed critically before the next begins.
-- **History:** a first iteration (Wave 1) cost about $750 for about 100 agent-hours and reached under 25% completion before it was aborted. A second, cost-containment wave (Wave 1.5), mostly "buy", was estimated at about 133 agent-hours, roughly $1,000 at the same rate. This document carries the lessons of both.
 
 **Priority.** **Must** = required; **Should** = strongly preferred; **Could** = nice to have.
 

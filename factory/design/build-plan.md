@@ -1,10 +1,8 @@
 # Software Factory: Build Plan v1.0
 
-Dec 3, 2026 · Anoop Agarwal · design baseline
-
 ## Status and frame
 
-**Design baseline v1.0.** This plan turns Software Factory: Guiding Principles v1.0, Requirements v1.0 and Architecture v1.0 into what we build, where it lives and how control moves. Anoop (the owner) is the only person who approves, merges and promotes. Where things go and what they look like is in Software Factory: Implementation Conventions v1.0. From step 2 on, the canonical copy of the five documents is `factory/design/` in the lab repo, and changes to them go through reviewed pull requests.
+**Design baseline v1.0.** This plan turns Software Factory: Guiding Principles v1.0, Requirements v1.0 and Architecture v1.0 into what we build, where it lives and how control moves. Anoop (the owner) is the only person who approves, merges and promotes. Where things go and what they look like is in Software Factory: Implementation Conventions v1.0. The canonical copy of the five documents is `factory/design/` in the lab repo, and changes to them go through reviewed pull requests.
 
 This wave is steps 5 to 11; anything not placed in one of those steps is not built in this wave.
 
@@ -262,15 +260,15 @@ Anything that needs Anoop (a stop reason, a guard stop, an estimate approval) op
 
 ## Order of work (stage 0)
 
-**Eleven steps, with three gates: a cross-lab review of the design comes first (complete), the experiments' results come back for design review before anything is built, and every guard drill and failure test passes before any delegated agent run.** All of it is interactive: Anoop plus one agent in the workspace, working through pull requests. Part numbers refer to the parts list.
+**Eleven steps, with three gates: a cross-lab review of the design comes first, the experiments' results come back for design review before anything is built, and every guard drill and failure test passes before any delegated agent run.** All of it is interactive: Anoop plus one agent in the workspace, working through pull requests. Part numbers refer to the parts list.
 
-1. **Cross-lab design review (complete).** A model from another lab reviewed the four documents against the requirements, and Anoop decided each finding; the result is this design baseline. Later design changes get the same review before they merge.
-   - **Gate 0 (passed):** the documents are revised before anything in the repo changes.
-   - **Reviews run outside the repo until step 2 is done:** until the cut, Wave 1's hooks and `AGENTS.md` take over any agent working inside the repo.
-2. **The cut.** A forward cut, not a rollback to the commit before Wave 1: Wave 1 almost only added files, and work done during it (the database bootstrap, the per-app Supabase convention, secrets and ops changes, spec 002, notes) stays. **Already done:** every branch other than `main` is kept as an `archive/<branch>` tag and deleted, and the open Wave 1.5 pull requests (#42 to #46) are closed; their notes are read from those tags when needed, for example `git show archive/wo/wo-20261020-wave15-rules-inventory:notes/wave1.5/2026-10-rules-inventory.md`. Wave 1's machinery is removed now, not kept inert, because it protects nothing before Gate B and it misleads agents. In order:
+1. **Cross-lab design review.** A model from another lab reviews the four documents against the requirements, and Anoop decides each finding; the result is this design baseline. Later design changes get the same review before they merge.
+   - **Gate 0:** the documents are revised before anything in the repo changes.
+   - **Reviews run outside the repo until the cut:** Wave 1's hooks and `AGENTS.md` take over any agent working inside the repo.
+2. **The cut.** A forward cut, not a rollback to the commit before Wave 1: Wave 1 almost only added files, and work done during it (the database bootstrap, the per-app Supabase convention, secrets and ops changes, spec 002, notes) stays. Every branch other than `main` is kept as an `archive/<branch>` tag and deleted, and the Wave 1.5 pull requests (#42 to #46) are closed; their notes are read from those tags when needed, for example `git show archive/wo/wo-20261020-wave15-rules-inventory:notes/wave1.5/2026-10-rules-inventory.md`. Wave 1's machinery is removed, not kept inert, because it protects nothing before Gate B and it misleads agents. In order:
    - **Tag** `wave1-final` on `main`.
    - **Ruleset:** Anoop removes the Wave 1 required checks `Factory tests` and `factory/gates` from the `main` ruleset, keeping `Verify Source / verify`, pull-request-only and no force-push; otherwise the next two pull requests are blocked by the gates the cut deletes.
-   - **Design baseline pull request:** adds `factory/design/` with the four v1.0 documents and Implementation Conventions v1.0. From then on the repo copy is canonical; the Claude Docs copies are frozen, with a banner pointing to the repo, and later design changes go through pull requests. Review prompts, reviewer replies and the design history are kept outside the repo.
+   - **Design baseline pull request:** adds `factory/design/` with the four v1.0 documents and Implementation Conventions v1.0. The repo copy is canonical; the Claude Docs copies are frozen, with a banner pointing to the repo, and later design changes go through pull requests. Review prompts, reviewer replies and the design history are kept outside the repo.
    - **The cut pull request,** in two parts, which also adds the baseline (part 1): **remove Wave 1's machinery by path,** including the two factory workflows, the Cursor hooks (`.cursor/hooks.json` and its script) and `CODEOWNERS`, with the list of paths from comparing `main` with the last commit before Wave 1, and the 21 existing files Wave 1 edited reviewed one by one (undo the process edits, keep the ops and database ones); and **retire the earlier process layer** that predates Wave 1: `docs/agent-os/`, the custom `sdd-*` skills, the old constitution and the `.specify` overrides (decisions 12 and 13), with a fresh, short `AGENTS.md`. The converge skill is Spec Kit's own (shipped with Spec Kit), not part of that layer, and stays with Spec Kit.
 3. **Accounts and settings** (Anoop, one sitting): exe.dev pool, Infisical, Supabase factory schema and login, Temporal Cloud account and namespace with its keys in Infisical, private control repo, GitHub App; spending limits split so that they plus fixed costs total at most about $300, with no automatic top-ups (C2); acceptance test EXP9 and EXP11's Infisical part (parts 3 to 5, 7, 8, 18, 35).
 4. **Project VM provisioning and agent tools:** Spec Kit with upstream templates, pinned Nix and Copilot CLI, agent units with prompts off, the egress fence, resource limits and Copilot's OpenTelemetry file export (parts 6, 9, 20, 26). Build a fresh VM with exe.dev's setup script, enroll it with `factory/vm/bootstrap` and accept it with `factory/vm/acceptance` (decisions 45, 49), including EXP2's smoke run and EXP11's VM part. Check SDK support for create with a setup script, start, stop and status for the ComputeProvider adapter. Step 5's experiments use the same `agent-launch` entry point; EXP3 follows the Cursor adapter.
@@ -306,7 +304,6 @@ Known work, not designed yet; each item gets its design when it is picked up.
 - A scheduled Supabase keep-alive workflow, until the control VM's daily job touches the database (part 31).
 - Check each GHCR package's visibility and whether Railway's stored credential is still valid (no personal access token exists); then make images public if needed, confirm a deploy, remove the credential.
 - Remove the agent tag-push and `--force` guidance from workflow comments (`smoke-test.yml`, `ops-runtime.yml`) and `notes/codespace-a23-dispatch.md`.
-- Remove history from the five design docs (dates, incident narrative, status words such as passed/complete/already done); keep the build order, which is a plan.
 
 ## Design review findings
 
