@@ -8,8 +8,9 @@
 # colliding with Git's index/staging-area meaning. Deployments stay triggered by
 # the same semver-style v* tags; routing preview vs production later should use
 # branch context on branch pushes and/or whether the tagged commit is on main,
-# not tag-shape alone. Today: verify on every push/PR; ship → Railway prod →
-# smoke only on v* tag pushes. One-app agent ship is ship-one.yml (ship/** tags).
+# not tag-shape alone. Today: verify on pull requests, pushes to main, v* tags
+# and manual runs; ship → Railway prod → smoke only on v* tag pushes. One-app
+# agent ship is ship-one.yml (ship/** tags).
 #
 # Ship / deploy / smoke fan out per apps/registry.json (see registry-matrices job).
 # ------------------------------------------------------------------------------
@@ -19,7 +20,7 @@ name: "CI-CD Pipeline"
 on:
   push:
     branches:
-      - "**"
+      - main
     tags:
       - "v*"
   pull_request:
@@ -35,7 +36,7 @@ concurrency:
 
 jobs:
   # ─────────────────────────────────────────────────────────────────────────
-  # Verify: every push, PR, manual
+  # Verify: pull requests, pushes to main, v* tags, manual
   # ─────────────────────────────────────────────────────────────────────────
   verify:
     name: Verify Source
