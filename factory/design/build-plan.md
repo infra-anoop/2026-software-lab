@@ -2,7 +2,7 @@
 
 ## Status and frame
 
-**Design baseline v1.0.** This plan turns Software Factory: Guiding Principles v1.0, Requirements v1.0 and Architecture v1.0 into what we build, where it lives and how control moves. Anoop (the owner) is the only person who approves, merges and promotes. Where things go and what they look like is in Software Factory: Implementation Conventions v1.0. The canonical copy of the five documents is `factory/design/` in the lab repo, and changes to them go through reviewed pull requests.
+**Design baseline v1.0.** This plan turns Software Factory: Guiding Principles v1.0, Requirements v1.0 and Architecture v1.0 into what we build, where it lives and how control moves. Anoop (the owner) is the only person who approves, merges and promotes. Where things go and what they look like is in Software Factory: Implementation Conventions v1.0. The canonical copy of the vision and the five design documents is `factory/design/` in the lab repo, and changes to them go through reviewed pull requests.
 
 This wave is steps 5 to 11; anything not placed in one of those steps is not built in this wave.
 

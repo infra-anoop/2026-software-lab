@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The other four design documents say what the factory is and why: Guiding Principles v1.0, Requirements v1.0, Architecture v1.0 and Build Plan v1.0. This one says where things go and what they look like, so that the agent building the factory starts from agreed shapes instead of rediscovering them. Anoop (the owner) is the only person who approves, merges and promotes.
+The other four design documents serve Software Factory: Vision (vision.md) and say what the factory is and why: Guiding Principles v1.0, Requirements v1.0, Architecture v1.0 and Build Plan v1.0. This one says where things go and what they look like, so that the agent building the factory starts from agreed shapes instead of rediscovering them. Anoop (the owner) is the only person who approves, merges and promotes.
 
 - **What it holds:** the folder layout, the import rules, names and identifiers, and interface skeletons that follow from decisions already made (port protocols, packets, settings, role profiles, `LINEAGE.md`).
 - **What it does not hold:** code templates for a workflow module, an activity wrapper and a worker. They are added after Gate A, from what EXP7's spike shows about Temporal's idioms in practice.
