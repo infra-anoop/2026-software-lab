@@ -4,6 +4,7 @@ Anoop's software lab. It holds his personal projects, the infrastructure they sh
 
 ## Working here
 
+- Read `factory/design/vision.md` first; every choice serves it. Design pull requests state their vision fit in one line.
 - Change `main` only through a pull request; Anoop merges.
 - Never put secrets in the repo; they come from Infisical at run time.
 - `notes/` and `bus/` are history from earlier iterations. Read them for context; they are not rules.
@@ -21,7 +22,7 @@ Anoop's software lab. It holds his personal projects, the infrastructure they sh
 | `db/` | Supabase SQL and the lab's Supabase conventions (`db/supabase/README.md`) |
 | `deploy/` | Railway service manifests, the secrets schema, per-app database declarations |
 | `docs/` | Developer cheat sheet, workflow review, archived reviews |
-| `factory/` | The software factory: README and design documents |
+| `factory/` | The software factory: README, vision (`factory/design/vision.md`) and design documents |
 | `modules/` | Shared Python library `lab_shared` |
 | `notes/` | Sprint notes, packets, retrospectives and backlog from earlier iterations |
 | `scripts/` | Ops and validation scripts (secrets sync, provisioning, tags, database bootstrap) with their tests |
@@ -29,4 +30,4 @@ Anoop's software lab. It holds his personal projects, the infrastructure they sh
 
 ## The factory
 
-Everything about the factory is in `factory/`. Start with [factory/README.md](factory/README.md). The canonical design is in `factory/design/`.
+Everything about the factory is in `factory/`. Start with [factory/README.md](factory/README.md). The vision is [factory/design/vision.md](factory/design/vision.md); the canonical design is in `factory/design/`.
