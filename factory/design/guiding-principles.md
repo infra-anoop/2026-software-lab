@@ -2,7 +2,7 @@
 
 Dec 3, 2026 · Anoop Agarwal · design baseline
 
-These principles serve Software Factory: Vision (vision.md). These principles decide every factory choice: reasoning before tokens, cost proportional to output, buy before build, guards before AI, and reliable, cleanly handed-off work. The factory serves Anoop first (the owner, the only person who approves, merges and promotes) and should not preclude others; it runs 2 to 4 projects at once within his attention and budget. Software Factory: Requirements v1.0 applies these principles.
+These principles serve Software Factory: Vision (vision.md) and decide every factory choice: reasoning before tokens, cost proportional to output, buy before build, guards before AI, and reliable, cleanly handed-off work. The factory serves Anoop first (the owner, the only person who approves, merges and promotes) and should not preclude others; it runs 2 to 4 projects at once within his attention and budget. Software Factory: Requirements v1.0 applies these principles.
 
 ## How to use this document
 

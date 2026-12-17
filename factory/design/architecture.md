@@ -128,7 +128,7 @@ An engine walks a workflow at run time: it decides the next step, runs it, recor
 
 | Level | What it does | Runs on |
 | --- | --- | --- |
-| Parent: one lifecycle workflow per approved piece of work (Feature, Bugfix, Change or Spike) | Claims a slot, starts the project VM, walks the lifecycle's steps, starts a Task child per chunk of implementation, enforces the run's budget and deadline, waits for Anoop's decisions, opens the pull request, writes the ledger, stops the VM | Workflow worker on the control VM |
+| Parent: one lifecycle workflow per approved piece of work (Feature, Bugfix, Change or Spike) | Claims a slot, starts the project VM, walks the lifecycle's steps, starts a Task child per chunk of implementation, enforces the run's deadline and the job soft check (C7; per-task stops stay with the guards, part 30), waits for Anoop's decisions, opens the pull request, writes the ledger, stops the VM | Workflow worker on the control VM |
 | Child: one Task workflow per task in the run plan | Walks the per-task execution protocol: brief, implementer, evidence, review, fix loop, checkpoint | Workflow worker on the control VM |
 | Steps (the engine's "activities") | The work itself: agent CLI calls, tests, git, CI waits | The project VM's step worker, through that project's task queue; control-side steps (issues, ledger, VMs, tokens) on the control VM's step worker |
 

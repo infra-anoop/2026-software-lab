@@ -61,10 +61,10 @@ Provision holds the dev shell in a Nix profile that is a garbage-collection root
 
 These are checks applied in every design and code review, not requirements.
 
-- (a) Owner and vendor names (repo, approver, accounts, agent CLIs, providers) appear only in adapters and configuration.
-- (b) Packets, the ledger and evidence rules carry no software-only fields, so other output types can be added later.
-- (c) Nothing is set up only by hand (decision 50).
-- (d) Every threshold is a factory-definition setting, never a constant.
+- (a) Owner and vendor names (repo, approver, accounts, agent CLIs, providers) appear only in adapters, engine workflow modules and configuration; engine-neutral code (decision 40) holds none.
+- (b) Shared packets and ledger fields carry no software-only fields; anything specific to software lives in that output type's evidence rules.
+- (c) Nothing is set up only by hand except layer 0 (manual on purpose, Implementation Conventions, Infrastructure layers); the inventory lists each layer-0 step and each credential's renewal (decision 50).
+- (d) Every new threshold is a factory-definition setting, never a constant.
 
 ## Names and identifiers
 
@@ -180,7 +180,7 @@ Packets are Pydantic models in `domain/`, committed to git as files, with JSON S
 
 | File | Holds |
 | --- | --- |
-| `factory.yaml` | `factory_version`; projects executing at once (initially 2); tasks per project (default 1); ceiling multiple (5); Temporal stop threshold in dollars a month (decision 43); job soft-check multiple (2); default job budget target (none) |
+| `factory.yaml` | `factory_version`; projects executing at once (initially 2); tasks per project (default 1); ceiling multiple (5); Temporal stop threshold in dollars a month (decision 43); job soft-check multiple (2); default job budget target (none; a job target overrides it) |
 | `venues.yaml` | Per venue: what it may run, limits, concurrency settings |
 | `agents.yaml` | Per agent CLI and billing channel: how it is called, models offered, capability flags |
 | `workflows.yaml` | Per workflow: reviewers, rounds, loop caps, test review, models per role |

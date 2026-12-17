@@ -44,14 +44,14 @@ These three groups prevent the runaway spend of the aborted iteration. All are M
 | C4 | Cost recorded per task, run, project and month | Must |
 | C5 | Interactive compute (such as a Codespace) stops automatically when idle; always-on hosts that run delegated work stay up and are budgeted as fixed cost | Must |
 | C6 | When a task's spend or time reaches its estimate (whichever comes first), code measures its progress; below 20%, the task stops and is revisited with Anoop. No other human checks during a task | Must |
-| C7 | When a job's spend passes 2× its accepted estimate, the job pauses and opens one decision issue. This is a soft check: the hard stops are the provider limits (C2) and 5× per task (C3), and there is no per-run hard cap. The multiple is a factory-definition setting (Build Plan decision 51). | Must |
+| C7 | A job is one parent run: one approved piece of work (a Feature, Bugfix, Change or Spike run). Its spend is all model and compute usage attributed to that run, including its design phase and every retry, compared with the accepted likely estimate. When spend passes the multiple, the parent pauses before its next step (a running step is not interrupted) and opens one decision issue; Anoop answers continue or stop. A job gets this issue once; after continue, only the hard stops apply. This is a soft check: the hard stops are the provider limits (C2) and 5× per task (C3), and there is no per-run hard cap. C3, C6 and task deadlines are unchanged. The multiple is a factory-definition setting (Build Plan decision 51). | Must |
 
 ### Estimation (GP3)
 
 | ID | Requirement | Priority |
 | --- | --- | --- |
 | E1 | Every project and every task is estimated; task estimates roll up to the project estimate, broken down by cost driver | Must |
-| E2 | Anoop reviews and accepts the whole project estimate before execution; if it is out of line, the plan is reworked and re-estimated until it is in line. Rework may range from micro-optimisation to a different architecture, including asking a reviewer for alternatives. An optional job budget target may be set at intake, and the design loop iterates the estimate toward it; the target is a setting, not a hard stop (Build Plan decision 51). | Must |
+| E2 | Anoop reviews and accepts the whole project estimate before execution; if it is out of line, the plan is reworked and re-estimated until it is in line. Rework may range from micro-optimisation to a different architecture, including asking a reviewer for alternatives. An optional job budget target may be set at intake, and the design loop iterates the estimate toward it; the target is a setting, not a hard stop. Anoop may accept an estimate above the target, and a target set for a job overrides the default in factory.yaml (Build Plan decision 51). | Must |
 | E3 | Actual versus estimate is recorded for every task and feeds future estimates | Should |
 | E5 | A task's progress is measurable by code wherever the factory needs to check it | Must |
 
@@ -149,4 +149,4 @@ The rest of the factory: how work is designed, where and how much runs at once, 
 | P3 | Each component is bought (adopted) where an option meets these requirements; anything built has a written reason | Must |
 | P4 | GitHub is the hub between workspaces | Must |
 | P5 | Changes to the factory itself are built and tested apart from the version that is running, and promoted only by Anoop | Should |
-| P6 | Factory-in-a-box: Anoop can shut the whole factory down and restart it from the repo, Infisical and backed-up data, with expired secrets re-minted. No factory state exists only by hand, and owner values (repo, approver, accounts) are configuration, not code (Build Plan decision 50). | Must |
+| P6 | Factory-in-a-box: Anoop can shut the whole factory down and restart it from the repo, Infisical and backed-up data, with expired secrets re-minted. Nothing is set up only by hand except layer 0 (manual on purpose, Implementation Conventions, Infrastructure layers); the inventory lists each layer-0 step and each credential's renewal. Owner values (repo, approver, accounts) are configuration, not code (Build Plan decision 50). | Must |
