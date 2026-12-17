@@ -23,6 +23,8 @@ on:
       - 'scripts/test_factory_bootstrap.py'
       - '.github/workflows/ops-runtime.yml'
       - '.github/workflows/db-bootstrap-tests.yml'
+      - '.github/workflows/supabase-keepalive.yml'
+      - 'deploy/secrets/schema.yaml'
 
 permissions:
   contents: read

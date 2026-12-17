@@ -1,23 +1,28 @@
 #!/usr/bin/env bash
-# One-time creation of the factory database login, as admin through the Supabase Management API.
+# One-time creation of a platform database login, as admin through the Supabase Management API.
 #
-#   factory/db/bootstrap/create.sh [--recover]
+#   factory/db/bootstrap/create.sh [--login <name>] [--recover]
 #
-# Run inside `nix develop` after `infisical login`. Reads a short-lived Supabase access token
-# at a hidden prompt; revoke it right after. --recover gives an existing login a new password
-# when the stored one is lost or no longer works. Rotation is rotate.sh (no admin). README.md.
+# --login picks the profile logins/<name>.env (default factory). Run inside `nix develop` after
+# `infisical login`. Reads a short-lived Supabase access token at a hidden prompt; revoke it
+# right after. --recover gives an existing login a new password when the stored one is lost or
+# no longer works. Rotation is rotate.sh (no admin). README.md.
 set -euo pipefail
 
 FDB_SCRIPT=create
 # shellcheck source=lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
+usage() { echo "usage: $0 [--login <name>] [--recover]" >&2; exit 2; }
 RECOVER=false
-case "$#:${1:-}" in
-    0:) ;;
-    1:--recover) RECOVER=true ;;
-    *) echo "usage: $0 [--recover]" >&2; exit 2 ;;
-esac
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --recover) RECOVER=true ;;
+        --login) [ "$#" -ge 2 ] || usage; FDB_LOGIN="$2"; shift ;;
+        *) usage ;;
+    esac
+    shift
+done
 
 fdb_load_config
 fdb_need_tools psql curl jq openssl python3 infisical
@@ -45,11 +50,11 @@ api_query() {  # SQL on stdin → body, newline, HTTP status. Never print the bo
     jq -Rs '{query: .}' | api /database/query -H 'Content-Type: application/json' --data-binary @-
 }
 
-fdb_say "checking Infisical write access (factory-control/$FACTORY_INFISICAL_ENV)"
+fdb_say "checking Infisical write access ($FACTORY_INFISICAL_ENV, ${FACTORY_PASSWORD_KEY}_ROTATED_AT)"
 fdb_write_marker
 
 if [ -n "$(fdb_get_password)" ] && ! $RECOVER; then
-    fdb_fail "existing password" "$FACTORY_PASSWORD_KEY is already stored; use rotate.sh (or create.sh --recover if the login no longer accepts it)"
+    fdb_fail "existing password" "$FACTORY_PASSWORD_KEY is already stored; use rotate.sh --login $FDB_LOGIN (or create.sh --login $FDB_LOGIN --recover if the login no longer accepts it)"
 fi
 
 if [ -t 0 ]; then
@@ -78,7 +83,7 @@ status="${resp##*$'\n'}"
 present="$(printf '%s' "${resp%$'\n'*}" | jq -r '.[0].present | if type == "boolean" then tostring else empty end')"
 case "$present" in
     true)
-        $RECOVER || fdb_fail "role check" "login $FDB_ROLE exists but $FACTORY_PASSWORD_KEY is not stored; rerun with --recover to give it a new password"
+        $RECOVER || fdb_fail "role check" "login $FDB_ROLE exists but $FACTORY_PASSWORD_KEY is not stored; rerun create.sh --login $FDB_LOGIN --recover to give it a new password"
         ;;
     false) ;;
     *) fdb_fail "role check" "unexpected response" ;;
@@ -87,10 +92,10 @@ esac
 PASSWORD="$(fdb_new_password)"
 VERIFIER="$(fdb_verifier "$PASSWORD")"
 
-fdb_say "creating the $FDB_ROLE login and schema"
+fdb_say "creating the $FDB_ROLE login ($FACTORY_ROLE_SQL)"
 resp="$({
     printf 'BEGIN;\n'
-    cat "$FDB_DIR/factory_role.sql"
+    cat "$FDB_DIR/$FACTORY_ROLE_SQL"
     printf "\nALTER ROLE %s PASSWORD '%s';\nCOMMIT;\n" "$FDB_ROLE" "$VERIFIER"
 } | api_query)" || fdb_fail "create login" "request failed"
 status="${resp##*$'\n'}"
@@ -99,13 +104,13 @@ unset resp
 
 fdb_say "storing the password in Infisical"
 if ! fdb_store_password "$PASSWORD" && [ "$(fdb_get_password)" != "$PASSWORD" ]; then
-    fdb_fail store "could not store $FACTORY_PASSWORD_KEY, so nobody holds the login's password: rerun create.sh --recover with a new token"
+    fdb_fail store "could not store $FACTORY_PASSWORD_KEY, so nobody holds the login's password: rerun create.sh --login $FDB_LOGIN --recover with a new token"
 fi
 STORED="$(fdb_get_password)"
-[ "$STORED" = "$PASSWORD" ] || fdb_fail "read back" "Infisical returned a different value: rerun create.sh --recover"
+[ "$STORED" = "$PASSWORD" ] || fdb_fail "read back" "Infisical returned a different value: rerun create.sh --login $FDB_LOGIN --recover"
 
 fdb_say "logging in as $FACTORY_PGUSER"
 fdb_wait_login "$STORED" ok || fdb_fail login "the new password is not accepted ($FDB_LAST_LOGIN_STATE)"
 fdb_verify "$STORED"
 
-fdb_say "ok: login $FDB_ROLE ready; password in factory-control/$FACTORY_INFISICAL_ENV $FACTORY_PASSWORD_KEY"
+fdb_say "ok: login $FDB_ROLE ready; password in Infisical $FACTORY_INFISICAL_ENV $FACTORY_PASSWORD_KEY"

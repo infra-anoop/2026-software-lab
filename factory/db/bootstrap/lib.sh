@@ -6,7 +6,7 @@
 # Infisical through `KEY=@<(printf ...)`, and SQL holding a verifier goes in on stdin.
 
 FDB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-FDB_ROLE=factory
+FDB_LOGIN=factory
 FDB_PASSWORD_RE='^[0-9a-f]{48}$'
 
 fdb_say() {
@@ -18,15 +18,24 @@ fdb_fail() {  # step, message
     exit 1
 }
 
-fdb_load_config() {
-    FDB_CONFIG="${FACTORY_CONNECTION_ENV:-$FDB_DIR/connection.env}"
-    [ -f "$FDB_CONFIG" ] || fdb_fail config "missing $FDB_CONFIG"
-    # shellcheck source=connection.env
+fdb_load_config() {  # loads logins/$FDB_LOGIN.env
+    [[ "$FDB_LOGIN" =~ ^[a-z][a-z0-9_-]*$ ]] || fdb_fail config "login profile name must be lowercase letters, digits, _ or -"
+    FDB_CONFIG="${FACTORY_LOGINS_DIR:-$FDB_DIR/logins}/$FDB_LOGIN.env"
+    [ -f "$FDB_CONFIG" ] || fdb_fail config "missing $FDB_CONFIG (no login profile $FDB_LOGIN)"
+    # shellcheck source=logins/factory.env
     . "$FDB_CONFIG"
     local v
     for v in SUPABASE_PROJECT_REF FACTORY_PGHOST FACTORY_PGPORT FACTORY_PGDATABASE FACTORY_PGUSER FACTORY_PGSSLMODE \
-        FACTORY_INFISICAL_PROJECT_ID FACTORY_INFISICAL_ENV FACTORY_INFISICAL_PATH FACTORY_PASSWORD_KEY; do
+        FACTORY_INFISICAL_PROJECT_ID FACTORY_INFISICAL_ENV FACTORY_INFISICAL_PATH FACTORY_PASSWORD_KEY \
+        FACTORY_ROLE_SQL FACTORY_VERIFY_SQL; do
         [ -n "${!v:-}" ] || fdb_fail config "$v is empty in $FDB_CONFIG"
+    done
+    # The login is the pooler user without its ".<project ref>" suffix; it goes into SQL unquoted.
+    FDB_ROLE="${FACTORY_PGUSER%%.*}"
+    [[ "$FDB_ROLE" =~ ^[a-z_][a-z0-9_]*$ ]] || fdb_fail config "FACTORY_PGUSER in $FDB_CONFIG does not start with a plain login name"
+    for v in FACTORY_ROLE_SQL FACTORY_VERIFY_SQL; do
+        [[ "${!v}" =~ ^[a-z0-9_]+\.sql$ ]] && [ -f "$FDB_DIR/${!v}" ] \
+            || fdb_fail config "$v in $FDB_CONFIG is not a .sql file in $FDB_DIR"
     done
     FDB_WAIT="${FACTORY_LOGIN_WAIT_SECONDS:-60}"
     FDB_INTERVAL="${FACTORY_LOGIN_WAIT_INTERVAL:-5}"
@@ -77,7 +86,7 @@ fdb_write_marker() {  # proves the Infisical login can write before anything els
     local at
     at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     fdb_infisical secrets set "${FACTORY_PASSWORD_KEY}_ROTATED_AT=$at" >/dev/null 2>&1 \
-        || fdb_fail "Infisical write check" "cannot write ${FACTORY_PASSWORD_KEY}_ROTATED_AT in factory-control (run infisical login)"
+        || fdb_fail "Infisical write check" "cannot write ${FACTORY_PASSWORD_KEY}_ROTATED_AT in Infisical (run infisical login)"
 }
 
 fdb_psql() {  # password, psql args...
@@ -116,6 +125,6 @@ fdb_set_verifier() {  # login password, verifier. Output dropped: errors would e
 }
 
 fdb_verify() {  # password
-    fdb_psql "$1" -f "$FDB_DIR/verify.sql" >/dev/null \
-        || fdb_fail verify "verify.sql failed as $FACTORY_PGUSER"
+    fdb_psql "$1" -f "$FDB_DIR/$FACTORY_VERIFY_SQL" >/dev/null \
+        || fdb_fail verify "$FACTORY_VERIFY_SQL failed as $FACTORY_PGUSER"
 }
