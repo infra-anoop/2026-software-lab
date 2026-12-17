@@ -6,7 +6,7 @@ The factory must run 2 to 4 personal projects at once within about $200 a month,
 
 ## Context and goals
 
-- **Purpose:** learn state-of-the-art AI-assisted development by doing, while producing real software (smart-writer-v2 first).
+- **Purpose:** learn state-of-the-art AI-assisted development by doing; the product is the idea printer in Software Factory: Vision (vision.md), with smart-writer-v2 as the first real project.
 - **Scale:** 2 to 4 projects in flight at once.
 - **Pace:** no deadline; reasoning and learning matter more than speed of code.
 - **Iteration:** each iteration is reviewed critically before the next begins.
@@ -20,7 +20,7 @@ Every failure from earlier iterations maps to at least one requirement below.
 
 | What happened | Where | Requirements |
 | --- | --- | --- |
-| About $750 spent with under 25% of the job done | Aborted iteration | E1, E2, C2, C3, C6 |
+| About $750 spent with under 25% of the job done | Aborted iteration | E1, E2, C2, C3, C6, C7 |
 | AI used for everything, including work the harness should do | Aborted iteration | N2, N3, N4 |
 | Aborted subagent work; work was lost | Aborted iteration | R1 to R5, R8, B1 |
 | Ad-hoc inter-agent bus and packet formats | October experiments | B1 to B5 |
@@ -44,13 +44,14 @@ These three groups prevent the runaway spend of the aborted iteration. All are M
 | C4 | Cost recorded per task, run, project and month | Must |
 | C5 | Interactive compute (such as a Codespace) stops automatically when idle; always-on hosts that run delegated work stay up and are budgeted as fixed cost | Must |
 | C6 | When a task's spend or time reaches its estimate (whichever comes first), code measures its progress; below 20%, the task stops and is revisited with Anoop. No other human checks during a task | Must |
+| C7 | When a job's spend passes 2× its accepted estimate, the job pauses and opens one decision issue. This is a soft check: the hard stops are the provider limits (C2) and 5× per task (C3), and there is no per-run hard cap. The multiple is a factory-definition setting (Build Plan decision 51). | Must |
 
 ### Estimation (GP3)
 
 | ID | Requirement | Priority |
 | --- | --- | --- |
 | E1 | Every project and every task is estimated; task estimates roll up to the project estimate, broken down by cost driver | Must |
-| E2 | Anoop reviews and accepts the whole project estimate before execution; if it is out of line, the plan is reworked and re-estimated until it is in line. Rework may range from micro-optimisation to a different architecture, including asking a reviewer for alternatives. No absolute threshold | Must |
+| E2 | Anoop reviews and accepts the whole project estimate before execution; if it is out of line, the plan is reworked and re-estimated until it is in line. Rework may range from micro-optimisation to a different architecture, including asking a reviewer for alternatives. An optional job budget target may be set at intake, and the design loop iterates the estimate toward it; the target is a setting, not a hard stop (Build Plan decision 51). | Must |
 | E3 | Actual versus estimate is recorded for every task and feeds future estimates | Should |
 | E5 | A task's progress is measurable by code wherever the factory needs to check it | Must |
 
@@ -139,7 +140,7 @@ The rest of the factory: how work is designed, where and how much runs at once, 
 | L2 | Each iteration ends with a retrospective: estimate versus actual, cost, lost work, quality. It ends in a set of proposals to improve the factory, each aimed at a factory quality factor in L3, applied in the next iteration | Must |
 | L3 | Factory quality factors, measured every iteration and compared with the last: cost per merged task, estimate accuracy (actual versus estimate), review rounds per task, rulings and escalations per feature, runs and work lost | Must |
 
-### Platform (GP9, GP15)
+### Platform (GP9, GP15, GP18)
 
 | ID | Requirement | Priority |
 | --- | --- | --- |
@@ -148,3 +149,4 @@ The rest of the factory: how work is designed, where and how much runs at once, 
 | P3 | Each component is bought (adopted) where an option meets these requirements; anything built has a written reason | Must |
 | P4 | GitHub is the hub between workspaces | Must |
 | P5 | Changes to the factory itself are built and tested apart from the version that is running, and promoted only by Anoop | Should |
+| P6 | Factory-in-a-box: Anoop can shut the whole factory down and restart it from the repo, Infisical and backed-up data, with expired secrets re-minted. No factory state exists only by hand, and owner values (repo, approver, accounts) are configuration, not code (Build Plan decision 50). | Must |
