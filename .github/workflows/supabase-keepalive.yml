@@ -1,0 +1,60 @@
+# Supabase keep-alive: a daily `select 1` against the shared lab Supabase project (Free plan),
+# which pauses after 7 days without database activity and then fails every request, including
+# the Railway apps', until it is resumed by hand.
+#
+# Platform-owned, not part of any app: it logs in as lab_keepalive (profile
+# factory/db/bootstrap/logins/keepalive.env), which has no schema and no grants beyond
+# connecting. Password: LAB_KEEPALIVE_DB_PASSWORD in Infisical lab-deploy/prod, created and
+# rotated with factory/db/bootstrap/create.sh / rotate.sh --login keepalive.
+#
+# Retired when the control VM's daily job touches the database (Build Plan part 31) or the
+# project moves to Supabase Pro, which never pauses.
+
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: "37 10 * * *"  # 10:37 UTC daily
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+
+      - name: Infisical auth (OIDC)
+        env:
+          INFISICAL_MACHINE_IDENTITY_ID: ${{ vars.INFISICAL_MACHINE_IDENTITY_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${INFISICAL_MACHINE_IDENTITY_ID:-}" ]; then
+            echo "❌ configure Infisical machine identity id (vars.INFISICAL_MACHINE_IDENTITY_ID)"
+            exit 1
+          fi
+          TOKEN=$(uv run scripts/infisical_oidc_login.py)
+          echo "::add-mask::$TOKEN"
+          echo "INFISICAL_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+
+      - name: select 1 as lab_keepalive (session pooler)
+        run: |
+          set -euo pipefail
+          PW=$(uv run scripts/read_tooling_secret.py LAB_KEEPALIVE_DB_PASSWORD)
+          echo "::add-mask::$PW"
+          . factory/db/bootstrap/logins/keepalive.env
+          command -v psql >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
+          out=$(PGPASSWORD="$PW" PGPASSFILE=/dev/null PGHOST="$FACTORY_PGHOST" PGPORT="$FACTORY_PGPORT" \
+            PGDATABASE="$FACTORY_PGDATABASE" PGUSER="$FACTORY_PGUSER" PGSSLMODE=require \
+            PGCONNECT_TIMEOUT=20 PGAPPNAME=supabase-keepalive \
+            psql -X -At -v ON_ERROR_STOP=1 -c 'select 1')
+          [ "$out" = 1 ] || { echo "❌ select 1 returned an unexpected result"; exit 1; }
+          echo "ok: select 1 as $FACTORY_PGUSER"
