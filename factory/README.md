@@ -10,6 +10,7 @@ The documents in `design/` are canonical. They change only through reviewed pull
 
 | Document | What it settles |
 | --- | --- |
+| [Vision](design/vision.md) | What the factory is for; every other document serves it |
 | [Guiding Principles](design/guiding-principles.md) | The principles every choice traces back to |
 | [Requirements](design/requirements.md) | What the factory must do, with IDs |
 | [Architecture](design/architecture.md) | The physical factory, the engine, workflows, ports and adapters, the estimator, reliability and cost |
@@ -18,7 +19,7 @@ The documents in `design/` are canonical. They change only through reviewed pull
 
 Where Implementation Conventions disagrees with the other four documents, the other four win.
 
-**Changing the design:** open a pull request against `design/`. A model from another lab reviews it before it merges.
+**Changing the design:** open a pull request against `design/`. A model from another lab reviews it before it merges. State each mechanism in full once, in its Build Plan decision row; Architecture and the parts list summarise it in a sentence and cite the decision.
 
 ## How it is being built
 
@@ -61,4 +62,4 @@ Going over the $300 ceiling needs an explicit decision with an end date, recorde
 
 | Exception | Sum of limits and allowances a month | Ends |
 | --- | --- | --- |
-| Cursor Ultra ($200) instead of Cursor Pro ($20); Cursor on-demand stays $0 | $361 ($181 − $20 + $200); not a maximum (Build Plan, "Provider budget") | Jan 5, 2027 |
+| Cursor Ultra ($200) instead of Cursor Pro ($20); Cursor on-demand stays $0 | $386 ($206 − $20 + $200); not a maximum (Build Plan, "Provider budget") | Jan 5, 2027 |
