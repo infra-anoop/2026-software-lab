@@ -6,6 +6,8 @@
 
 This wave is steps 5 to 11; anything not placed in one of those steps is not built in this wave.
 
+Build status: steps 1 to 5 and Gates 0 and A are complete; step 6 is next. Each step's closing pull request updates this line.
+
 **The frame:**
 
 - **Install:** a bought or open-source part, set up as it ships.
