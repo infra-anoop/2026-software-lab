@@ -20,7 +20,7 @@ registry_schema_version: 1
 # Optional defaults merged by tooling (not all fields need repeating per app).
 defaults:
   oci:
-    # Full image: ghcr.io/<github_repository_owner>/<github_repository>/<image_name>
+    # Full image: ghcr.io/<github_repository_owner>/<image_name>
     # image_name below is the last path segment only.
     registry: ghcr.io
   deploy:
