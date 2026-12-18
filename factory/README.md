@@ -62,4 +62,4 @@ Going over the $300 ceiling needs an explicit decision with an end date, recorde
 
 | Exception | Sum of limits and allowances a month | Ends |
 | --- | --- | --- |
-| Cursor Ultra ($200) instead of Cursor Pro ($20); Cursor on-demand stays $0 | $381 ($201 − $20 + $200); not a maximum (Build Plan, "Provider budget") | Jan 5, 2027 |
+| Cursor Ultra ($200) instead of Cursor Pro ($20); Cursor on-demand stays $0 | $386 ($206 − $20 + $200); not a maximum (Build Plan, "Provider budget") | Jan 5, 2027 |
