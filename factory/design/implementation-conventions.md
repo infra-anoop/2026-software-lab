@@ -5,7 +5,7 @@
 The other four design documents serve Software Factory: Vision (vision.md) and say what the factory is and why: Guiding Principles v1.0, Requirements v1.0, Architecture v1.0 and Build Plan v1.0. This one says where things go and what they look like, so that the agent building the factory starts from agreed shapes instead of rediscovering them. Anoop (the owner) is the only person who approves, merges and promotes.
 
 - **What it holds:** the folder layout, the import rules, names and identifiers, and interface skeletons that follow from decisions already made (port protocols, packets, settings, role profiles, `LINEAGE.md`).
-- **What it does not hold:** code templates for a workflow module, an activity wrapper and a worker. They are added after Gate A, from what EXP7's spike shows about Temporal's idioms in practice.
+- **What it does not hold:** code templates for a workflow module, an activity wrapper and a worker. They are added in step 6, from the first workflow modules.
 - **How to read the skeletons:** they fix names, responsibilities and required fields. They are a starting point, not a complete specification: an operation or field is added when the first implementation needs it (decision 40), and every change to a durable contract bumps its schema version.
 - **Precedence:** where this document and the other four disagree, the other four win, and the disagreement is fixed here by pull request.
 
@@ -178,11 +178,11 @@ Packets are Pydantic models in `domain/`, committed to git as files, with JSON S
 
 | File | Holds |
 | --- | --- |
-| `factory.yaml` | `factory_version`; projects executing at once (initially 2); tasks per project (default 1); ceiling multiple (5); Temporal stop threshold in dollars a month (decision 43); job soft-check multiple (2); default job budget target (none; a job target overrides it) |
+| `factory.yaml` | `factory_version`; projects executing at once (default 2); tasks per project (default 1); pool size in vCPU (decision 54); ceiling multiple (5); Temporal stop threshold in dollars a month (decision 43); job soft-check multiple (2); default job budget target (none; a job target overrides it) |
 | `venues.yaml` | Per venue: what it may run, limits, concurrency settings |
-| `agents.yaml` | Per agent CLI and billing channel: how it is called, models offered, capability flags |
+| `agents.yaml` | Per agent CLI and billing channel (Copilot CLI, Claude Code, Cursor CLI): how it is called, models offered, capability flags, the units it reports per run |
 | `workflows.yaml` | Per workflow: reviewers, rounds, loop caps, test review, models per role |
-| `prices.yaml` | Per model and channel: dollars per input and output token, effective price per request or credit, remaining allowance |
+| `prices.yaml` | Per model and channel: dollars per input and output token, effective price per request or credit, remaining allowance; read at design time and for calibration, never by the guards (decision 52) |
 | `policy.yaml` | Ordered rules that pick venue and channel |
 | `projects/<project>.yaml` | Project folder, interactive venue, secrets source, budget share, design-phase budget (decision 42), `test_paths` and `test_command` (used by the test-first check) |
 
@@ -212,15 +212,15 @@ Profiles change only through the Change workflow (by hand until step 11), one or
 | --- | --- | --- | --- | --- |
 | e.g. Feature lifecycle shape | Spec Kit `speckit` workflow | pinned with the CLI | MIT | Rewritten as a Temporal Python workflow; `implement` replaced by Task children; gates become decision waits |
 
-## Errors, tests and what arrives at Gate A
+## Errors, tests and what arrives in step 6
 
 **Error classes** (Architecture v1.0, workflow runtime rule 4), defined once in `domain/` and raised by steps; `runtime/activities.py` maps them to Temporal's retryable and non-retryable failures.
 
 | Class | Retryable | Examples |
 | --- | --- | --- |
-| Infrastructure | Yes, by policy | Provider unreachable, VM lost, "no worker" after a Schedule-To-Start timeout |
+| Infrastructure | Yes, by policy; "no worker" by the workflow | Provider unreachable, VM lost; "no worker" after a Schedule-To-Start timeout, which no retry policy retries, so the workflow reschedules or reports it (decision 33) |
 | Validation | Once, with the exact errors; then no | Malformed packet; a second validation failure is final |
-| Budget stop | No | 5× ceiling reached; task deadline passed |
+| Budget stop | No | 5× ceiling reached, comparing measured units with the task's unit budgets (decision 52); task deadline passed |
 | Progress stop | No | Under 20% progress at the estimate |
 | Guard stop | No | Lost contact, evidence missing after its retry, test-first violation |
 
@@ -240,11 +240,11 @@ Each class maps to an outcome the workflow branches on; agent steps retry only f
 
 Code tasks are test-first: the implementer's first commit holds only tests, and they fail when checked out alone (decision 37).
 
-**Added after Gate A, from EXP7's spike:**
+**Added in step 6:**
 
-- A workflow module template: imports through the sandbox passthrough, settings loaded once, loop caps from settings, signals and child workflows in the shapes the spike proved.
+- A workflow module template: imports through the sandbox passthrough, settings loaded once, loop caps from settings, signals and child workflows in the shapes the first modules use.
 - An activity wrapper template: heartbeats with phase and current call, from a concurrent task that keeps running while the agent is busy in a model call; that task reads the usage meter about every 30 seconds and puts the latest figure in the heartbeat details, and a reading older than two intervals counts as unavailable, so elapsed time becomes the clock; cancellation handling; error-class mapping; idempotency key use.
 - A worker template: Worker Versioning on the control VM; one project queue per VM with its Schedule-To-Start timeout; adapter composition.
 - The detailed workflow runtime protocol and replay-test pattern (decision 35).
 
-If Gate A switches the engine to DBOS, `runtime/` and these templates are rewritten; everything above `runtime/` stays.
+If the engine is ever switched to DBOS, `runtime/` and these templates are rewritten; everything above `runtime/` stays.
