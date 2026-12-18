@@ -301,7 +301,6 @@ Known work, not designed yet; each item gets its design when it is picked up.
 - A redeploy step after a sync, which writes Railway variables without restarting services.
 - Disable Supabase's legacy keys after checking anon use.
 - Dependabot for the pinned action SHAs.
-- Check each GHCR package's visibility and whether Railway's stored credential is still valid (no personal access token exists); then make images public if needed, confirm a deploy, remove the credential.
 - Remove the agent tag-push and `--force` guidance from workflow comments (`smoke-test.yml`, `ops-runtime.yml`) and `notes/codespace-a23-dispatch.md`.
 
 ## Design review findings
