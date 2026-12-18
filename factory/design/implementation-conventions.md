@@ -161,7 +161,7 @@ Packets are Pydantic models in `domain/`, committed to git as files, with JSON S
 | ReviewVerdict | Task reviewer | spec verdict, quality verdict, findings with severity, items it could not verify |
 | RevisionReport | Implementer in the fix loop | findings addressed, findings disputed with reasons, head commit |
 | Ruling | Adjudicator | outcome (park, or smallest unblocking change), reasoning, findings ruled on |
-| RunResult | Parent workflow at the end | outcome, pull request, actual cost and time, rounds, rulings, escalations |
+| RunResult | Parent workflow at the end | outcome, pull request, measured usage per unit or an `unavailable` marker, elapsed time (all required), rounds, rulings, escalations; a dollar estimate is optional and computed offline |
 | RunPlan | Mapper | per task: workflow, settings, role, agent, model, budget, likely duration, deadline, dependencies, planned paths |
 | Estimate | Estimator | per task: type, parameters with reasons, likely and pessimistic cost and time; roll-up by cost driver |
 | DecisionRequest | Any step that needs Anoop | request ID (unpredictable), run ID, question, options, expected state |
@@ -178,11 +178,11 @@ Packets are Pydantic models in `domain/`, committed to git as files, with JSON S
 
 | File | Holds |
 | --- | --- |
-| `factory.yaml` | `factory_version`; projects executing at once (default 2); tasks per project (default 1); pool size in vCPU (decision 54); ceiling multiple (5); Temporal stop threshold in dollars a month (decision 43); job soft-check multiple (2); default job budget target (none; a job target overrides it) |
+| `factory.yaml` | `factory_version`; projects executing at once (default 2); tasks per project (default 1); pool size in vCPU (decision 54); ceiling multiple (5); Temporal stop threshold in dollars a month (decision 43); job soft-check multiple (2), applied to each unit of the job's per-unit budget on its own, with no conversion to one currency; missing or stale data counts as unavailable and the job falls back to time (decision 51); default job budget target (none; a job target overrides it) |
 | `venues.yaml` | Per venue: what it may run, limits, concurrency settings |
 | `agents.yaml` | Per agent CLI and billing channel (Copilot CLI, Claude Code, Cursor CLI): how it is called, models offered, capability flags, the units it reports per run |
 | `workflows.yaml` | Per workflow: reviewers, rounds, loop caps, test review, models per role |
-| `prices.yaml` | Per model and channel: dollars per input and output token, effective price per request or credit, remaining allowance; read at design time and for calibration, never by the guards (decision 52) |
+| `prices.yaml` | Per model and channel: dollars per input and output token, effective price per request or credit, remaining allowance; read at design time and for calibration, never by task or job guards (decision 52) |
 | `policy.yaml` | Ordered rules that pick venue and channel |
 | `projects/<project>.yaml` | Project folder, interactive venue, secrets source, budget share, design-phase budget (decision 42), `test_paths` and `test_command` (used by the test-first check) |
 
