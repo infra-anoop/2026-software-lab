@@ -13,8 +13,9 @@ Why: Agreeing on scope and cost first limits throwaway work.
 
 ### II. Tests first for code
 For every code task, write and run a test that fails before writing the implementation.
-Commit the failing test before the implementation. Tasks that write no code, such as
-documentation-only or configuration-only tasks, are exempt.
+Commit the failing test before the implementation. Documentation-only and configuration-only
+tasks are exempt. Configuration-only means declarations that other checks verify: OpenTofu,
+GitHub Actions workflow YAML and manifests. SQL migrations and scripts are code.
 The failing-test commit touches only test paths, and the test fails on its assertions,
 not on import or collection errors.
 Why: A failing test shows the behavior was missing before the implementation.
@@ -55,4 +56,4 @@ principles, and patch for clarifications that do not change requirements.
 Record the initial merge day as the ratification date and each amendment's merge day as
 its last-amended date, using `YYYY-MM-DD`.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-19 | **Last Amended**: —
+**Version**: 1.1.0 | **Ratified**: 2026-12-19 | **Last Amended**: 2026-12-19
