@@ -30,9 +30,9 @@ Each venue has one job, chosen by how the work starts and how long it must last.
 
 | Venue | Job | Lifetime | Rule |
 | --- | --- | --- | --- |
-| Codespaces | Interactive work: brainstorming, specify and clarify, estimate review, decisions | While Anoop is present; stops when idle | Nothing delegated runs here; work in it must fit its limits |
-| exe.dev | Batch work: the engine's workers, review loops, implementation and fix loops | Control VM always on; project VMs run while their project has batch work and are paused otherwise; exe.dev never pauses a VM on its own | Every delegated step executes here |
-| GitHub Actions | Event work: CI on push and PR, independent PR review | One job per event; up to 6 h per job, well above the 2-hour chunks; free on GitHub-hosted runners for the public lab repo | Jobs are short and stateless; results go back to GitHub |
+| Codespaces | Interactive work: brainstorming, specify and clarify, estimate review, decisions, and estate operations (Build Plan decision 59) | While Anoop is present; stops when idle | Nothing delegated runs here; work in it must fit its limits |
+| exe.dev | Batch work: the engine's workers, review loops, implementation and fix loops | Control VM lifetime follows Build Plan decision 60. Project VMs run while their project has batch work and are paused otherwise; exe.dev never pauses a VM on its own | Every delegated step executes here |
+| GitHub Actions | CI on push and PR, independent PR review, and estate jobs (Build Plan decisions 59 and 61) | One job per event; up to 6 h per job, well above the 2-hour chunks; free on GitHub-hosted runners for the public lab repo | Jobs are short and stateless; results go back to GitHub |
 | Cursor cloud VMs | Not used |  |  |
 
 **Interactive venue: two options.** Batch and events are settled; interactive work could live in either place.
@@ -54,10 +54,10 @@ Configurable: the factory definition names the interactive venue per project, an
 | Process supervision | A crashed or rebooted worker must come back on its own (R1, R5) | systemd services for the workers on the control VM and on each project VM |
 | Durable progress | A crash or a hard kill must not lose or repeat finished steps (R4, R7) | The engine records every finished step; a restarted worker continues from there (decision 20) |
 | Isolation per project | Agents run with auto-approved tools; projects must not touch each other's runs (S1, X1) | One exe.dev VM per active project; agents run there as `factory-agent` with permission prompts off, behind an outbound allow list, with only narrowly scoped, spending-capped credentials, short-lived where the provider allows (decision 9). The separate `factory-worker` user holds the VM's Infisical client secret and, when the step worker is installed, the Temporal worker key; neither is readable by `factory-agent`. Project VMs share one Temporal worker key, whose service account has account-level Read-Only and namespace Write, the narrowest permission that can run a worker; a stolen worker key could disrupt runs across the namespace (decisions 19, 30). They also share one Infisical identity with read access to all of `lab-dev` (see Secrets). Each run has its own `factory-agent@<run-id>.service` and fresh home; `agent-launch` allows one run at a time per VM. Polkit lets `factory-worker` start, stop and reset the failed state of only these units. Stopping a unit ends its whole cgroup (decisions 9, 29). The repo is one trust domain; the allow list reduces damage and is not a confidentiality boundary (decisions 19, 46) |
-| Secret injection | Secrets never in repo, packets, logs or the engine's records (S2) | Infisical (free tier), under the rules in Secrets below (decision 44); each venue reads secrets by name at run time. The GitHub App's one-hour token reaches a project VM the same way: the control VM writes it to the project's folder in `lab-dev/dev` (for example `/smart-writer-v2/`) about every 45 minutes during an active run, and only the step worker reads it; the agent user holds no repository credential (decision 2), and its only GitHub credential is the Copilot-only token (decision 9). The folders organise secrets; they are not an access boundary. The engine holds no secret (decision 21) |
+| Secret injection | Protect secrets under S2; estate state follows Build Plan decisions 59 and 61 | Infisical (free tier), under the rules in Secrets below (decision 44); each venue reads secrets by name at run time. The GitHub App's one-hour token reaches a project VM the same way: the control VM writes it to the project's folder in `lab-dev/dev` (for example `/smart-writer-v2/`) about every 45 minutes during an active run, and only the step worker reads it; the agent user holds no repository credential (decision 2), and its only GitHub credential is the Copilot-only token (decision 9). The folders organise secrets; they are not an access boundary. The engine holds no secret (decision 21) |
 | Event bridge | Anoop's replies and GitHub results must reach a waiting workflow without opening ports | The DecisionChannel adapter on the control VM polls the private control repo for Anoop's commands (/go, /stop, /retry, /answer) and the lab repo for the factory:design label and design pull request merges (decision 42), outbound only, acts only on his account's comments, labels and merges, and passes each answer to the waiting workflow as a signal. No self-hosted runner: GitHub advises against them on public repos |
 | Capacity statistics | The pool is shared across all VMs; overload stalls every project | Per-VM CPU, memory and pressure from systemd's accounting and `ssh exe.dev stat`, recorded in the ledger from step 8 (Build Plan part 39, decision 54) |
-| Timers | Deadlines, reminders and retries need a clock that survives crashes; housekeeping needs a schedule | Run-level timers (deadlines, the 12-hour reminder, retries) are the engine's durable timers; housekeeping (status rendering, daily usage reconciliation, which also keeps the Supabase project active) runs on systemd timers on the control VM; repo-level jobs on Actions schedules |
+| Timers | Deadlines, reminders and retries need a clock that survives crashes; housekeeping needs a schedule | Run-level timers (deadlines, the 12-hour reminder, retries) are the engine's durable timers; housekeeping (status rendering, daily usage reconciliation) runs on systemd timers on the control VM; repo-level jobs run on Actions schedules. Base availability does not depend on the control VM (Build Plan decision 59) |
 
 ## exe.dev layout and capacity
 
@@ -67,7 +67,7 @@ One small control VM plus one VM per active project, all drawing on one pool, 2 
 
 | VM | Holds | Runs |
 | --- | --- | --- |
-| Control VM | The workflow worker (both levels of workflow; deterministic code, no agents); a control-side step worker (GitHub App token minting, decision and status issues, ledger writes, VM start and stop); the status renderer and daily reconciliation on systemd timers; its own Infisical client secret, through which it reads the GitHub App's key from `factory-control` | Always |
+| Control VM | The workflow worker (both levels of workflow; deterministic code, no agents); a control-side step worker (GitHub App token minting, decision and status issues, ledger writes, VM start and stop); the status renderer and daily reconciliation on systemd timers; its own Infisical client secret, through which it reads the GitHub App's key from `factory-control` | While the factory is awake (Build Plan decisions 59 and 60) |
 | One VM per active project | The pinned Nix toolchain, the read-only recipe checkout at `/opt/factory`, the project's separate worktrees, the agent CLIs, tests, the project's step worker and Copilot's per-run OpenTelemetry files | While the project has batch work; paused otherwise to free the pool |
 
 **Rules for this layout.**
@@ -88,31 +88,33 @@ One small control VM plus one VM per active project, all drawing on one pool, 2 
 
 ## Secrets
 
-**Infisical is where a human enters service secrets (decision 44).** Copies elsewhere, such as Railway service variables, are written by the sync job, never by hand. The exceptions are the root of trust (Anoop's 1Password) and each VM's own Infisical client secret, entered at bootstrap.
+**Infisical is where service secrets go (decision 44).** Build Plan decision 61 governs which secrets the estate creates and which a human enters. Copies elsewhere, such as Railway service variables, are written by the sync job, never by hand. The root of trust is in Anoop's 1Password, and each VM's own Infisical client secret is entered at bootstrap.
 
 **Separate by blast radius.**
 
 - Data-access credentials (database logins) are per app and per stage. research-auditor and smart-writer v1 share the Supabase secret key until they have per-stage logins (Build Plan backlog); research-auditor's staging stage is declared but not provisioned, and stays unprovisioned until then.
 - Provider API keys may be shared between apps, under a budget cap (Build Plan part 5).
-- Platform tokens (Railway, Supabase management, the GitHub App's key, the control VM's Temporal keys) are readable only by the deploy identity or the control VM.
+- Runtime identities can read only the platform tokens in the projects they can access. The Supabase management token used to bootstrap the factory login and other estate admin credentials are not available to runtime identities (Build Plan decisions 44, 59 and 61).
 - The project VMs' Temporal worker key is a `lab-dev` secret, inside the project VMs' shared trust domain: within `lab-dev`, project VMs and GitHub Actions share access.
 - Copilot CLI's token, `COPILOT_GITHUB_TOKEN` in `lab-dev/dev`, is a fine-grained token with only the Copilot Requests permission; `factory/vm/agent-launch` reads it as `factory-worker` at each run and hands it to the agent unit as a systemd credential (decision 9). Claude Code's subscription token and the Cursor CLI's key, also in `lab-dev/dev`, are handled the same way, never on the command line (decisions 9, 57).
 
-**Three projects, one per set of readers.**
+**Four projects, one per set of readers.**
 
 | Project | Environments | Readers | Holds |
 | --- | --- | --- | --- |
 | `factory-control` | prod | Anoop; control-vm (Viewer) | The GitHub App's ID, slug and private key; the factory database password; the control VM's Temporal keys |
 | `lab-deploy` | prod | Anoop; GitHub Actions (Viewer) | Production app secrets; the platform tokens the workflows use |
-| `lab-dev` | dev, staging | Anoop; GitHub Actions and project-vms (Viewer); control-vm (Member, to write App tokens) | dev: the project VMs' Temporal worker key, the agent tools' credentials (`COPILOT_GITHUB_TOKEN`, Claude Code's token, Cursor's key) and the GitHub App tokens, one folder per project; staging: staging database logins |
+| `lab-dev` | dev, staging | Anoop; GitHub Actions and project-vms (Viewer); control-vm (Member, with the write access in Build Plan decision 44) | dev: the project VMs' Temporal worker key, the agent tools' credentials (`COPILOT_GITHUB_TOKEN`, Claude Code's token, Cursor's key) and the GitHub App tokens, one folder per project; staging: staging database logins |
+| `estate` | prod | Anoop is the only project member; `estate-operator` has access through its organisation admin role (Build Plan decision 59) | Operator credentials (Build Plan decisions 50 and 59) |
 
-**Three machine identities.** Access tokens last one hour.
+**Four machine identities.** Access tokens last one hour.
 
 | Identity | Login | Notes |
 | --- | --- | --- |
 | GitHub Actions | OIDC | Subject limited to `main` and the `v*`, `ship/`, `sync/`, `bootstrap/` and `db/` tags; no organisation role |
 | control-vm | Universal Auth | The control VM |
 | project-vms | Universal Auth | One identity for all project VMs, with one client secret per VM, each revocable on its own; `factory/vm/bootstrap` installs the VM's own secret from a hidden prompt (or standard input for automation) |
+| `estate-operator` | Universal Auth | Organisation admin; no standing secret: `./estate` creates a 1-hour client secret per run under Anoop's login and revokes it on exit (Build Plan decision 59) |
 
 **Project VMs share access.** Project VMs are one trust domain (decision 19): the project-vms identity can read all of `lab-dev`, so folders are not an access boundary. GitHub installation tokens last an hour, so long-lived exposure in `lab-dev` is limited to the project VMs' Temporal worker key, the staging database password and the agent tools' credentials: the Copilot-only token (90 days), Claude Code's subscription token (one year) and Cursor's key (decisions 9, 57). Each VM's Infisical client secret can keep obtaining fresh one-hour access tokens until it is revoked. Revisit with real users, or with a project whose data must be kept separate.
 
@@ -308,7 +310,7 @@ Work moves only as git branches plus typed result files, every guard is code, an
 
 | Guard | Requirement | Where it runs | Stub-agent drill |
 | --- | --- | --- | --- |
-| Provider spending limits | C2 | Each agent tool's own billing page (Copilot, Claude, Cursor), exe.dev and any API account settings; Temporal, which offers no cap, through the factory's own stop in the control VM's daily reconciliation (decision 43) | Provider limits: set and check once. Temporal stop: drilled by lowering its threshold |
+| Provider spending limits | C2 | Each agent tool's own billing page (Copilot, Claude, Cursor), exe.dev and any API account settings; Temporal, which offers no cap, through the factory's own stop in the control VM's daily reconciliation (decision 43) | Provider limits: audited under Build Plan decisions 50 and 59. Temporal stop: drilled by lowering its threshold |
 | 5× ceiling per task | C3 | The agent step's wrapper on the project VM, reading the meter during the step (decision 31), stops the agent; the parent workflow re-checks usage before every step. Usage accumulates across all attempts of the task. The unit stop is a sampled reading (a call already in flight can finish); the time stop, at the earlier of 5× the estimated time and the task deadline, is hard | Agent that never finishes |
 | 20% progress check at the estimate | C6, E5 | Decision 36. The agent step's wrapper on the project VM: when the task's usage or time reaches its estimate, it measures progress against the task's milestones and, below 20%, stops the agent and returns a progress stop. The Task child keeps a durable timer for the time estimate as a backstop and re-verifies milestone evidence on the control side before closing the task | Agent that works but makes no progress |
 | Step timeout | R2, R5 | The engine: every step has a timeout, enforced by the service even when the control VM is down | Agent that hangs |
@@ -331,12 +333,12 @@ Work moves only as git branches plus typed result files, every guard is code, an
 7. **Outside effects are idempotent.** Temporal runs a step at least once, so a step can be retried after its effect has already landed. Every step with an effect outside the engine (a pull request, an issue, a push, a ledger row) carries an idempotency key built from the run ID and the step's ID, and the destination or the coordination store enforces it: a unique key in the coordination store, a marker in the pull request or issue that is looked up before creating, a push only from the expected commit on the run's own branch.
 8. **Releases drain.** Worker Versioning keeps each run on the workflow code it started with, and each project VM's step worker serves one factory version (see "Releases" under One engine at two levels).
 
-## One surface: the private control repo
+## Factory decision and status issues
 
-**Everything Anoop needs to see or answer is in one place, the private control repo, `factory-control` (decision 27).** Habits and notifications are tied to GitHub, not to the engine.
+**Factory decision and status issues are in `factory-control` (decision 27).** Estate alerts follow Build Plan decision 61. Habits and notifications are tied to GitHub, not to the engine.
 
 - **Decision issues.** One issue per DecisionRequest, assigned to Anoop, so GitHub notifies him. He answers with /go, /stop, /retry or /answer from his account only; the first valid answer wins; the issue is labelled, a DecisionLock is recorded, and the issue is closed. One reminder after 12 hours, from the waiting workflow's durable timer; silence keeps the run waiting with no agent or model spend. A signal only wakes the waiting run: it continues only when the coordination store holds a matching DecisionLock that the control VM wrote from his comment, so a forged signal is ignored (decision 30). Each DecisionLock records an unpredictable request ID, the run ID and the state the run expects, and can be used once. A run trusts only records the control VM wrote, never a message that merely arrived.
-- **Pinned status issue.** Rendered by a systemd timer on the control VM straight from the sources, without copying state: running, waiting and queued runs from the engine through the WorkflowEngine port (by search attribute), current usage from the running step's heartbeat details, finished outcomes and costs from the learning ledger (decision 27). Sections: **waiting on Anoop**; **running now** (task, current step, elapsed against deadline, usage against budget); **queued and recent**. Each running item has a "details" link supplied by the WorkflowEngine adapter (Temporal's dashboard today). The body never @mentions anyone, so a rewrite does not notify. It also shows when each Temporal API key expires; keys last one year.
+- **Pinned status issue.** Rendered by a systemd timer on the control VM straight from the sources, without copying state: running, waiting and queued runs from the engine through the WorkflowEngine port (by search attribute), current usage from the running step's heartbeat details, finished outcomes and costs from the learning ledger (decision 27). Sections: **waiting on Anoop**; **running now** (task, current step, elapsed against deadline, usage against budget); **queued and recent**. Each running item has a "details" link supplied by the WorkflowEngine adapter (Temporal's dashboard today). The body never @mentions anyone, so a rewrite does not notify.
 - **The engine's dashboard is for debugging only.** Nothing Anoop must act on appears only there.
 - **Service health.** Anoop subscribes to Temporal's status page; keep Temporal's admin emails on (they warn about API key expiry).
 - **Not used:** GitHub Projects. Possible later: a daily digest comment on the status issue.
