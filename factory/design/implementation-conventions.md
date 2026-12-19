@@ -36,12 +36,19 @@ The full tree is in Build Plan v1.0, "Folder structure". The Python package foll
 
 This guides where infrastructure goes; GP18 makes layers 1, 2 and 5 requirements on the schedule below.
 
-- **0. Manual on purpose:** account signups, billing, the root of trust, and creating secret values except for vendor-minted keys, which the estate creates (decision 61). The inventory lists the layer-0 items (decision 50). A human enters manual service secrets in Infisical; a project VM's own client secret is entered at bootstrap until enrollment is automated (decisions 44 and 49).
+- **0. Manual on purpose:** account signups, billing, the root of trust and manually minted credentials (decision 61). Create and inventory the hand-set seeds in this order; decision 50 specifies their setup and import into the base stack:
+
+  1. Anoop's GitHub account and `lab-estate` with its devcontainer.
+  2. The Infisical organisation, project `estate` and the Universal Auth identity `estate-operator`.
+  3. The state passphrase and its recovery copy.
+  4. The exe.dev account and registered estate SSH key.
+  5. The admin tokens OpenTofu uses.
+
 - **1. Factory estate:** Required from Gate A (GP18). Decision 59 covers the three stacks, state, operation and the manage-or-audit rule; decision 60 covers the control VM; decision 61 covers the estate's secrets.
 - **2. Machine contents:** one mechanism for project VMs and the control VM, assuming only Ubuntu and systemd so it is not tied to one provider (decision 48). System daemons come from the distribution's packages, which carry their security fixes.
 - **3. Toolchain shared with the devcontainer:** the repo's `flake.nix` and `flake.lock`; Python tools through uv. The devcontainer's Nix feature pins the same version as `factory/vm/nix.version`, enforced in CI by `scripts/validate_vm_layout.py`. VM provisioning checks the installer against `factory/vm/nix-install.sha256` and refuses a different installed Nix. A VM takes a new Nix pin by being rebuilt from the recipe (GP18).
 - **4. Database schema:** migrations.
-- **5. Per-machine identity:** `factory/vm/bootstrap` runs after provision. It takes the project slug on first enrollment and the two non-secret identifiers from `factory/vm/enrollment.env` by default. The root-owned `/etc/factory/project.env` holds the settings, including the versioned task queue and the path to the secret, not the secret itself. The client secret stays in `factory-worker`'s private secrets directory; bootstrap only replaces it after the new secret can log in and read `lab-dev`. Enrollment is scripted by step 8 (decisions 44, 49).
+- **5. Per-machine identity:** `factory/vm/bootstrap` runs after provision. Control VM enrollment follows decision 60. On a project VM, bootstrap takes the project slug on first enrollment and the two non-secret identifiers from `factory/vm/enrollment.env` by default. The root-owned `/etc/factory/project.env` holds the settings, including the versioned task queue and the path to the secret, not the secret itself. The client secret stays in `factory-worker`'s private secrets directory; bootstrap only replaces it after the new secret can log in and read `lab-dev`. Project VM enrollment is scripted by step 8 (decisions 44 and 49).
 
 Each gate includes a project VM rebuild drill: create a fresh exe.dev VM whose first-boot setup script clones the repo and runs `factory/vm/provision`, then run `factory/vm/bootstrap` and `factory/vm/acceptance` (decisions 45, 49).
 
