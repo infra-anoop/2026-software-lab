@@ -20,17 +20,19 @@ record why no suitable option meets the requirements before we build our own.
 Why: Reuse avoids the cost of building and maintaining bespoke code.
 
 ### IV. No secrets in the repo
-Declare secret names in `deploy/secrets/schema.yaml`. Secret values come from Infisical
-at run time and must never appear in code, logs, docs, or commits.
+Declare each secret's name where its code reads it: apps in `deploy/secrets/schema.yaml`,
+the factory in its typed settings. Secret values come from Infisical at run time and must
+never appear in code, logs, docs, or commits.
 Why: Keeping values out of shared artifacts prevents accidental disclosure.
 
 ### V. Independent review, and only Anoop merges
-Every change reaches `main` through a pull request. Someone other than the author must review
-it for compliance with this constitution. Only Anoop may approve and merge it.
+Every change reaches `main` through a pull request. A reviewer other than the author,
+Anoop or a reviewer agent, must review it for compliance with this constitution.
+Only Anoop may approve and merge it.
 Why: A second set of eyes catches mistakes, and Anoop owns the decision to ship.
 
 ### VI. Lab code invariants
-- Use the repo's Nix flake for non-Python tools and `uv` for Python tools.
+- Use the repo's Nix flake, with its committed `flake.lock`, for non-Python tools and `uv` for Python tools.
 - Run `uv sync --locked` per Python app and commit each app's `uv.lock`.
 - List all apps in `apps/registry.yaml`.
 - Change deployments through manifests in Git, not provider dashboards.
@@ -46,4 +48,4 @@ principles, and patch for clarifications that do not change requirements.
 Record the initial merge day as the ratification date and each amendment's merge day as
 its last-amended date, using `YYYY-MM-DD`.
 
-**Version**: 1.0.0 | **Ratified**: TODO(RATIFICATION_DATE): Enter the merge date | **Last Amended**: —
+**Version**: 1.0.0 | **Ratified**: 2026-12-19 | **Last Amended**: —
