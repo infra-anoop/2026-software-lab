@@ -94,17 +94,18 @@ One small control VM plus one VM per active project, all drawing on one pool, 2 
 
 - Data-access credentials (database logins) are per app and per stage. research-auditor and smart-writer v1 share the Supabase secret key until they have per-stage logins (Build Plan backlog); research-auditor's staging stage is declared but not provisioned, and stays unprovisioned until then.
 - Provider API keys may be shared between apps, under a budget cap (Build Plan part 5).
-- Among runtime identities, only the deploy identity or the control VM can read platform tokens (Railway, Supabase management, the GitHub App's key, the control VM's Temporal keys). Operator access to estate credentials follows Build Plan decision 61.
+- Among runtime identities, only the deploy identity or the control VM can read platform tokens (Railway, Supabase management, the GitHub App's key, the control VM's Temporal keys). No runtime identity can read estate credentials: they are in project `estate` (Build Plan decisions 59 and 61).
 - The project VMs' Temporal worker key is a `lab-dev` secret, inside the project VMs' shared trust domain: within `lab-dev`, project VMs and GitHub Actions share access.
 - Copilot CLI's token, `COPILOT_GITHUB_TOKEN` in `lab-dev/dev`, is a fine-grained token with only the Copilot Requests permission; `factory/vm/agent-launch` reads it as `factory-worker` at each run and hands it to the agent unit as a systemd credential (decision 9). Claude Code's subscription token and the Cursor CLI's key, also in `lab-dev/dev`, are handled the same way, never on the command line (decisions 9, 57).
 
-**Three projects, one per set of readers.**
+**Four projects, one per set of readers.**
 
 | Project | Environments | Readers | Holds |
 | --- | --- | --- | --- |
-| `factory-control` | prod | Anoop; control-vm (Viewer of its runtime secrets only, Build Plan decision 61) | The GitHub App's ID, slug and private key; the factory database password; the control VM's Temporal keys; operator-only estate secrets (Build Plan decisions 59 to 61) |
+| `factory-control` | prod | Anoop; control-vm (Viewer) | The GitHub App's ID, slug and private key; the factory database password; the control VM's Temporal keys |
 | `lab-deploy` | prod | Anoop; GitHub Actions (Viewer) | Production app secrets; the platform tokens the workflows use |
 | `lab-dev` | dev, staging | Anoop; GitHub Actions and project-vms (Viewer); control-vm (Member, to write App tokens) | dev: the project VMs' Temporal worker key, the agent tools' credentials (`COPILOT_GITHUB_TOKEN`, Claude Code's token, Cursor's key) and the GitHub App tokens, one folder per project; staging: staging database logins |
+| `estate` | prod | Anoop only; no machine identity | The OpenTofu state passphrase, the admin tokens OpenTofu uses and the estate SSH key (Build Plan decisions 59 to 61) |
 
 **Three machine identities.** Access tokens last one hour.
 
