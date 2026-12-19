@@ -1,50 +1,51 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+# 2026 Software Lab Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Spec before code
+Work larger than a Change must start from a Spec Kit spec, plan, and tasks before coding.
+A Change is small enough for one task. It requires a brief and Anoop's approval of its
+estimate before implementation.
+Why: Agreeing on scope and cost first limits throwaway work.
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+### II. Tests first for code
+For every code task, write and run a test that fails before writing the implementation.
+Commit the failing test before the implementation. Tasks that write no code, such as
+documentation-only or configuration-only tasks, are exempt.
+Why: A failing test shows the behavior was missing before the implementation.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+### III. Buy before build
+Prefer widely adopted, maintained open source that meets the requirements. The plan must
+record why no suitable option meets the requirements before we build our own.
+Why: Reuse avoids the cost of building and maintaining bespoke code.
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+### IV. No secrets in the repo
+Declare each secret's name where its code reads it: apps in `deploy/secrets/schema.yaml`,
+the factory in its typed settings. Secret values come from Infisical at run time and must
+never appear in code, logs, docs, or commits.
+Why: Keeping values out of shared artifacts prevents accidental disclosure.
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+### V. Independent review, and only Anoop merges
+Every change reaches `main` through a pull request. A reviewer other than the author,
+Anoop or a reviewer agent, must review it for compliance with this constitution.
+Only Anoop may approve and merge it.
+Why: A second set of eyes catches mistakes, and Anoop owns the decision to ship.
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+### VI. Lab code invariants
+- Use the repo's Nix flake, with its committed `flake.lock`, for non-Python tools and `uv` for Python tools.
+- Run `uv sync --locked` per Python app and commit each app's `uv.lock`.
+- List all apps in `apps/registry.yaml`.
+- Change deployments through manifests in Git, not provider dashboards.
+- Include type hints on all function signatures.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
-
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
-
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+Why: Shared tooling, tracked manifests, and typed interfaces make changes reproducible and reviewable.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+Amend this constitution only through a pull request that Anoop merges. Each amendment must
+bump the semantic version: major for incompatible changes, minor for new or expanded
+principles, and patch for clarifications that do not change requirements.
+Record the initial merge day as the ratification date and each amendment's merge day as
+its last-amended date, using `YYYY-MM-DD`.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+**Version**: 1.0.0 | **Ratified**: 2026-12-19 | **Last Amended**: —
