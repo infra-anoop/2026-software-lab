@@ -94,7 +94,7 @@ One small control VM plus one VM per active project, all drawing on one pool, 2 
 
 - Data-access credentials (database logins) are per app and per stage. research-auditor and smart-writer v1 share the Supabase secret key until they have per-stage logins (Build Plan backlog); research-auditor's staging stage is declared but not provisioned, and stays unprovisioned until then.
 - Provider API keys may be shared between apps, under a budget cap (Build Plan part 5).
-- Runtime identities can read only the platform tokens in the projects they can access. The Supabase management token used to bootstrap the factory login and other estate admin credentials are not available to runtime identities (Build Plan decisions 44, 59 and 61).
+- Runtime identities can read only the platform tokens in the projects they can access. The short-lived Supabase token used to bootstrap a login and other estate admin credentials are not available to runtime identities (Build Plan decisions 44, 59 and 61).
 - The project VMs' Temporal worker key is a `lab-dev` secret, inside the project VMs' shared trust domain: within `lab-dev`, project VMs and GitHub Actions share access.
 - Copilot CLI's token, `COPILOT_GITHUB_TOKEN` in `lab-dev/dev`, is a fine-grained token with only the Copilot Requests permission; `factory/vm/agent-launch` reads it as `factory-worker` at each run and hands it to the agent unit as a systemd credential (decision 9). Claude Code's subscription token and the Cursor CLI's key, also in `lab-dev/dev`, are handled the same way, never on the command line (decisions 9, 57).
 
@@ -102,25 +102,25 @@ One small control VM plus one VM per active project, all drawing on one pool, 2 
 
 | Project | Environments | Readers | Holds |
 | --- | --- | --- | --- |
-| `factory-control` | prod | Anoop; control-vm (Viewer) | The GitHub App's ID, slug and private key; the factory database password; the control VM's Temporal keys |
-| `lab-deploy` | prod | Anoop; GitHub Actions (Viewer) | Production app secrets; the platform tokens the workflows use |
-| `lab-dev` | dev, staging | Anoop; GitHub Actions and project-vms (Viewer); control-vm (Member, with the write access in Build Plan decision 44) | dev: the project VMs' Temporal worker key, the agent tools' credentials (`COPILOT_GITHUB_TOKEN`, Claude Code's token, Cursor's key) and the GitHub App tokens, one folder per project; staging: staging database logins |
-| `estate` | prod | Anoop is the only project member; `estate-operator` has access through its organisation admin role (Build Plan decision 59) | Operator credentials (Build Plan decisions 50 and 59) |
+| `factory-control` | prod | Anoop; control-vm (Viewer); `estate-operator` (Admin) | The GitHub App's ID, slug and private key; the factory database password; the control VM's Temporal keys |
+| `lab-deploy` | prod | Anoop; GitHub Actions (Viewer); `estate-operator` (Admin) | Production app secrets; the platform tokens the workflows use |
+| `lab-dev` | dev, staging | Anoop; GitHub Actions and project-vms (Viewer); control-vm (Member, with the write access in Build Plan decision 44); `estate-operator` (Admin) | dev: the project VMs' Temporal worker key, the agent tools' credentials (`COPILOT_GITHUB_TOKEN`, Claude Code's token, Cursor's key) and the GitHub App tokens, one folder per project; staging: staging database logins |
+| `estate` | prod | Anoop and `estate-operator` (Admin); no other machine identity | Operator credentials (Build Plan decisions 50 and 59) |
 
 **Four machine identities.** Access tokens last one hour.
 
 | Identity | Login | Notes |
 | --- | --- | --- |
-| GitHub Actions | OIDC | Subject limited to `main` and the `v*`, `ship/`, `sync/`, `bootstrap/` and `db/` tags; no organisation role |
+| GitHub Actions | OIDC | The subject is limited to the admitted `2026-software-lab` refs and also admits `lab-estate`'s `main`, limited to its keepalive workflow (Build Plan decision 59). No organisation role |
 | control-vm | Universal Auth | The control VM |
 | project-vms | Universal Auth | One identity for all project VMs, with one client secret per VM, each revocable on its own; `factory/vm/bootstrap` installs the VM's own secret from a hidden prompt (or standard input for automation) |
-| `estate-operator` | Universal Auth | Organisation admin; no standing secret: `./estate` creates a 1-hour client secret per run under Anoop's login and revokes it on exit (Build Plan decision 59) |
+| `estate-operator` | Universal Auth | Organisation admin and Admin of the four projects; no standing secret (Build Plan decision 59) |
 
 **Project VMs share access.** Project VMs are one trust domain (decision 19): the project-vms identity can read all of `lab-dev`, so folders are not an access boundary. GitHub installation tokens last an hour, so long-lived exposure in `lab-dev` is limited to the project VMs' Temporal worker key, the staging database password and the agent tools' credentials: the Copilot-only token (90 days), Claude Code's subscription token (one year) and Cursor's key (decisions 9, 57). Each VM's Infisical client secret can keep obtaining fresh one-hour access tokens until it is revoked. Revisit with real users, or with a project whose data must be kept separate.
 
 **Names.** Projects are named by slug. Where the CLI needs IDs, `factory/db/bootstrap/logins/factory.env` holds the `factory-control` project ID, `logins/keepalive.env` the `lab-deploy` project ID, and `factory/vm/enrollment.env` holds the `lab-dev` project ID and the `project-vms` client ID. These are identifiers, not secrets.
 
-**Workflows.** GitHub OIDC is the only Infisical login for workflows, and no GitHub Actions secrets exist. Workflows read `RAILWAY_TOKEN` (a Railway workspace token) from `lab-deploy/prod` after the OIDC login. Every third-party action in every workflow is pinned to a full commit SHA, enforced by a test. A sync writes Railway variables but does not restart services, so a redeploy is needed after a sync. Every app image is a public GHCR package at `ghcr.io/<owner>/<image_name>`, so Railway pulls it without a registry credential. GHCR package visibility is set separately from the repo's, so a new app's package is made public when it first ships. A private app's registry credential would come from Infisical through the deploy workflow.
+**Workflows.** GitHub OIDC is the only Infisical login for workflows, and no GitHub Actions secrets exist. Workflows that use `RAILWAY_TOKEN` (a Railway workspace token) read it from `lab-deploy/prod` after the OIDC login. Every third-party action in every workflow is pinned to a full commit SHA, enforced by a test. A sync writes Railway variables but does not restart services, so a redeploy is needed after a sync. Every app image is a public GHCR package at `ghcr.io/<owner>/<image_name>`, so Railway pulls it without a registry credential. GHCR package visibility is set separately from the repo's, so a new app's package is made public when it first ships. A private app's registry credential would come from Infisical through the deploy workflow.
 
 ## One engine at two levels
 
