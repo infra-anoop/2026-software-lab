@@ -39,7 +39,7 @@ This guides where infrastructure goes; GP18 makes layers 1, 2 and 5 requirements
 - **0. Manual on purpose:** account signups, billing, the root of trust and manually minted credentials (decision 61). Create and inventory the hand-set seeds in this order; decision 50 specifies their setup and import into the base stack:
 
   1. Anoop's GitHub account and `lab-estate` with its devcontainer.
-  2. The Infisical organisation, project `estate` and the Universal Auth identity `estate-operator`.
+  2. The Infisical organisation, project `estate`, the Universal Auth identity `estate-operator` and `estate-operator`'s Admin membership of the four projects (decision 59).
   3. The state passphrase and its recovery copy.
   4. The exe.dev account and registered estate SSH key.
   5. The admin tokens OpenTofu uses.
@@ -68,7 +68,7 @@ These are checks applied in every design and code review, not requirements.
 
 - (a) Owner and vendor names (repo, approver, accounts, agent CLIs, providers) appear only in adapters, engine workflow modules and configuration; engine-neutral code (decision 40) holds none.
 - (b) Shared packets and ledger fields carry no software-only fields; anything specific to software lives in that output type's evidence rules.
-- (c) Nothing is set up only by hand except layer 0 (manual on purpose, Implementation Conventions, Infrastructure layers); the inventory lists each layer-0 step and each credential's renewal (decision 50).
+- (c) Nothing is set up only by hand except layer 0 (Infrastructure layers); audit the inventory against decision 50.
 - (d) Every new threshold is a factory-definition setting, never a constant.
 
 ## Names and identifiers
